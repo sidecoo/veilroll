@@ -1,0 +1,149 @@
+[
+  {
+    "kind": "tx",
+    "chain": "bsc",
+    "ref": "0x984f7279845f82c3563569560aeb9103c2fda045e07254bc2d3b90eb4dc8d095",
+    "what": "Observed BSC mainnet Hinkal relayed USDT withdrawal (0.2 USDT payout + 0.0209 USDT relayer fee at block 139,955,960), ABI-decoded and pinned as fixture",
+    "at": "2026-12-18T11:20:00Z"
+  },
+  {
+    "kind": "tx",
+    "chain": "bsc",
+    "ref": "0xbf233a6e2d1a6ec7fa0246c06cb39b92d44c5963569fe99dd2ee9f077a28a97d",
+    "what": "Observed BSC mainnet Hinkal USDT deposit (6.3871 USDT shielded, 1 NewCommitment at block 139,919,505), ABI-decoded and pinned as fixture",
+    "at": "2026-12-18T11:20:00Z"
+  },
+  {
+    "kind": "tx",
+    "chain": "bsc",
+    "ref": "0xb1de69526023bf81af3b9ce029268a6eab5b8f7f298739af5bb9e9376d49ee5a",
+    "what": "Observed BSC mainnet Hinkal relayed USDT withdrawal (1.0 USDT payout + 0.0211 USDT relayer fee at block 139,968,221), pinned as fixture",
+    "at": "2026-12-18T11:20:00Z"
+  },
+  {
+    "kind": "tx",
+    "chain": "bsc",
+    "ref": "0x0693759e0ef4bce519562581b8b91056a3d40826f83736a88a6f4abbfa973cff",
+    "what": "Observed BSC mainnet Hinkal relayed USDT withdrawal (22.9887 USDT payout + 0.0762 USDT relayer fee at block 139,918,941), pinned as fixture",
+    "at": "2026-12-18T11:20:00Z"
+  },
+  {
+    "kind": "proof",
+    "chain": "bsc",
+    "ref": "packages/audit/scripts/verify-root.ts",
+    "what": "Rebuilt 1,339-leaf Poseidon commitment tree root 0x2e827f4b47104e971486cb02e331adf7fef6b6af521c6955cd5484ef9657eec at BSC block 140,053,520 matching on-chain getRootHash() and m_index() on bsc-rpc.publicnode.com and bsc-dataseed.binance.org",
+    "at": "2026-12-18T12:05:00Z"
+  },
+  {
+    "kind": "proof",
+    "chain": "bsc",
+    "ref": "packages/audit/test/fixtures/hinkal-newcommitments-all-1337.jsonl",
+    "what": "Full historical BSC mainnet Hinkal NewCommitment log (leaves 0-1,336, blocks 112,880,948-139,968,208) matching pinned root 0x01a72a7ec7d1d36e619289ec665080e9c6ccb3da3327d0c403ae9d0becafa791 at block 140,039,538",
+    "at": "2026-12-18T11:50:00Z"
+  },
+  {
+    "kind": "proof",
+    "chain": "bsc",
+    "ref": "packages/audit/scripts/verify-deposit.ts",
+    "what": "Local-proving (generateProofRemotely:false) BSC deposit built 3,364-byte transact() calldata (timeStamp=1797581218) to 0x7cb60446d7635C68EDf1c568cac74A1f98c1Cfa4; recomputed commitment 0x2a33e4de...ad900d matched calldata and decrypted note 1/1 without signing or sending",
+    "at": "2026-12-18T11:40:00Z"
+  },
+  {
+    "kind": "proof",
+    "chain": "bsc",
+    "ref": "packages/runner/scripts/dry-run-mainnet.ts",
+    "what": "Mainnet RPC dry-run against BSC with ephemeral zero-balance wallet validated 3,364-byte deposit calldata and recipient address shapes (signed:false, sent:false)",
+    "at": "2026-12-18T12:10:00Z"
+  },
+  {
+    "kind": "test",
+    "chain": "bsc",
+    "ref": "packages/audit/test/reconcile.test.ts",
+    "what": "@veilroll/audit Vitest suite: 173/173 tests passing across 11 files (reconciliation, deposit-siphon/relayer-fee/period-replay/BN254/G5-01 stealthAddress-ownership red-team regressions, zero-Hinkal-call & zero-private-key isolation across src/ and scripts/audit-live.ts, RFC 4180 CSV + fast-check properties, Merkle root parity, real BSC tx parsing)",
+    "at": "2026-12-18T18:31:00Z"
+  },
+  {
+    "kind": "test",
+    "chain": "bsc",
+    "ref": "packages/runner/test/runner.test.ts",
+    "what": "@veilroll/runner Vitest suite: 39/39 tests passing across 3 files (exclusive O_CREAT|O_EXCL lockfile, verified-tx crash recovery, dual-armed gate, cumulative totalMax & 6-UTXO caps, fsync schema-validated journal, dual-RPC chainId/receipt checks)",
+    "at": "2026-12-18T13:15:00Z"
+  },
+  {
+    "kind": "test",
+    "chain": "bsc",
+    "ref": "apps/web/src/__tests__/app.test.tsx",
+    "what": "@veilroll/web Vitest suite: 17/17 tests passing (offline Poseidon commitment recomputation, all 5 cheat injections returning FAIL, payee leafHash & BN254 private-address parity, 1,339-leaf Merkle root alignment, zero external CDN/Hinkal requests)",
+    "at": "2026-12-18T13:15:00Z"
+  },
+  {
+    "kind": "audit",
+    "chain": "bsc",
+    "ref": "docs/REDTEAM-REPORT.md",
+    "what": "Internal blind red-team security audit and remediation report covering all 13 Gate-3 findings (0 Critical, 5 High, 6 Medium, 2 Low) plus Gate-5 findings G5-01 (stealthAddress ownership verification) and G5-02 (zero-private-key audit-live.ts CLI & candid mainnet proof disclosure) with PoC and variant regression tests",
+    "at": "2026-12-18T18:31:00Z"
+  },
+  {
+    "kind": "audit",
+    "chain": "bsc",
+    "ref": "packages/audit/README.md",
+    "what": "Stryker mutation audit baseline on @veilroll/audit: 94.86% score across 6 files (1,706 total mutants; 1,586 killed+timeout, 79 survived, 7 no coverage, 34 runtime errors; commitment.ts 100%, manifest.ts 97.13%, reconcile.ts 96.91%)",
+    "at": "2026-12-18T12:15:00Z"
+  },
+  {
+    "kind": "audit",
+    "chain": "bsc",
+    "ref": "THREAT-MODEL.md",
+    "what": "Veilroll threat model, Selective Visibility table, Hinkal enclave decryption boundary disclosure, and empirical BSC mainnet 2.5h batch-payout exposure slice (10,052 batch txs, 96 payroll-like batches, 992 recipients, 100% public)",
+    "at": "2026-12-18T11:30:00Z"
+  },
+  {
+    "kind": "audit",
+    "chain": "bsc",
+    "ref": "visibility.json",
+    "what": "Machine-readable Selective Visibility matrix covering 6 actors (public, contractor, payer, auditor, Hinkal relayer, Hinkal enclave) across 11 payroll facts",
+    "at": "2026-12-18T11:30:00Z"
+  },
+  {
+    "kind": "benchmark",
+    "chain": "bsc",
+    "ref": "docs/hinkal-findings.md",
+    "what": "Local proving benchmark in Node (generateProofRemotely:false): 12.1 s init, 36.3 s proof+tx build incl. first 34 MB zkey download, ~350 MB RSS, 3,364 bytes calldata",
+    "at": "2026-12-18T11:10:00Z"
+  },
+  {
+    "kind": "tx",
+    "chain": "bsc",
+    "ref": "0x3e32e6f62f07b63559debf98a4fd79684ecdfee12f95bba7a159d9e0ac972787",
+    "what": "Live Veilroll BSC mainnet period 2026-12-18-mainnet-proof deposit: 2.00 USDT shielded into Hinkal pool 0x7cb6...Cfa4 from fresh single-period payer 0x4611...5Fd8 at block 140,090,452 (local Groth16 proof, generateProofRemotely:false)",
+    "at": "2026-12-18T15:38:30Z"
+  },
+  {
+    "kind": "tx",
+    "chain": "bsc",
+    "ref": "0xad37a5943957863fbc88f1625c0f44b82c4ab6a7259b33127f014f8e5506ce3d",
+    "what": "Live Veilroll BSC mainnet private-to-private stealth payout (line L001, 0.80 USDT + 0.0222 USDT relayer fee) at block 140,090,577; offline @veilroll/audit recomputed BN254 Poseidon output commitment 0x14216f0dd9e68cae4203d28b3cca55843624d4a69511f16a6f920cd8230804e8 matching BSC event log 1/1",
+    "at": "2026-12-18T15:39:28Z"
+  },
+  {
+    "kind": "tx",
+    "chain": "bsc",
+    "ref": "0x2a6ec93dbdcace5a0779505a1fed59cb3645bc25b54666e07f1173915cd85e88",
+    "what": "Live Veilroll BSC mainnet public withdrawal payout (line L002, 0.80 USDT + 0.0202 USDT relayer fee) at block 140,091,003 verified via ERC-20 Transfer logIndex 519",
+    "at": "2026-12-18T15:42:30Z"
+  },
+  {
+    "kind": "tx",
+    "chain": "bsc",
+    "ref": "0x4c725b731185c169ff57e7711a1051534f13a690a9e913093c08edf0af01ef20",
+    "what": "Live Veilroll BSC mainnet automatic runner refund sweep (0.30605255 USDT returned to single-period payer at block 140,091,093; demo principal subsequently recovered to treasury)",
+    "at": "2026-12-18T15:43:11Z"
+  },
+  {
+    "kind": "proof",
+    "chain": "bsc",
+    "ref": "packages/audit/scripts/audit-live.ts",
+    "what": "Live BSC mainnet offline @veilroll/audit reconciliation (blocks 140,090,440-140,091,110, dual RPC bsc-rpc.publicnode.com + bsc.rpc.blxrbdn.com): status PASS, L001 private PASS, L002 public PASS, nonPayroll 0, wei conservation difference 0, reportHash 8d9055ad4e40ebbbc4edf0ee6b20081ba8b5d1b592e4d064c77260c34fca08d1. Candid disclosure: during the 2026-12-18 proof run, the payer exported nullifyingKey via Hinkal SDK (prepareEthersHinkal, whose init hits Hinkal /monitor), while the offline @veilroll/audit reconciliation itself made 0 Hinkal API calls and ran without historical leaf-0 Merkle root verification (recorded as a warning because public RPCs prune historical logs). With the committed zero-private-key packages/audit/scripts/audit-live.ts (npm run audit:live -w packages/audit), an independent auditor with exported viewing keys (VEILROLL_NULLIFYING_KEY + VEILROLL_SPENDING_PUBKEY) runs with strictly 0 Hinkal API calls and optional --require-root-check.",
+    "at": "2026-12-18T18:31:00Z"
+  }
+]

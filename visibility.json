@@ -1,0 +1,16 @@
+{
+  "actors": ["public", "contractor", "payer", "auditor", "Hinkal relayer", "Hinkal enclave"],
+  "facts": [
+    { "fact": "That the payer paid this contractor", "visible_to": ["payer", "Hinkal enclave"], "granted_to": ["contractor", "auditor"], "how": "Funds pass through the shielded pool. A contractor sees only their own line; the auditor recomputes each payout from chain data. The enclave can decrypt every note." },
+    { "fact": "Amount paid to a private-address contractor", "visible_to": ["payer", "Hinkal relayer", "Hinkal enclave"], "granted_to": ["contractor", "auditor"], "how": "Private-to-private transfer; the note is sealed to the contractor and to Hinkal's enclave key, and @hinkal/common sends plaintext erc20TokenAmount in adminData to the Hinkal relayer for fee validation. The auditor verifies it locally by recomputing the output commitment." },
+    { "fact": "Amount and address of a public-address contractor", "visible_to": ["public", "contractor", "payer", "auditor", "Hinkal relayer", "Hinkal enclave"], "how": "A private-to-public withdrawal is an ERC-20 transfer from the Hinkal contract; only the link to the payer is hidden." },
+    { "fact": "Other contractors' lines", "visible_to": ["payer"], "granted_to": ["auditor"], "how": "Each payslip carries one line, its salt and a Merkle proof under the signed root." },
+    { "fact": "Full payroll manifest", "visible_to": ["payer"], "granted_to": ["auditor"], "how": "Handed to the auditor off-chain, signed before payment." },
+    { "fact": "Payroll total and headcount", "visible_to": ["payer"], "granted_to": ["auditor"], "how": "Only in the auditor-version signature; the contractor-version signature omits them." },
+    { "fact": "Deposit amount", "visible_to": ["public", "payer", "auditor", "Hinkal enclave"], "how": "Shielding is a public ERC-20 transfer into the pool." },
+    { "fact": "Payer identity address", "visible_to": ["public", "contractor", "payer", "auditor", "Hinkal relayer", "Hinkal enclave"], "how": "It makes the deposit and signs payslips; the SDK sends it to Hinkal for screening at start-up. One fresh address per period." },
+    { "fact": "Contents of every note", "visible_to": ["Hinkal enclave"], "granted_to": ["contractor", "payer", "auditor"], "how": "Each output is sealed to its owner and to Hinkal's enclave public key. Owners read their own notes; the auditor reads the payer identity's notes with the viewing key." },
+    { "fact": "Viewing key", "visible_to": ["payer"], "granted_to": ["auditor"], "how": "Exported with getNullifyingKey(); the auditor tool decrypts locally from chain events and never contacts Hinkal." },
+    { "fact": "Contractors' later activity", "visible_to": ["contractor", "Hinkal enclave"], "granted_to": ["Hinkal relayer"], "how": "Private-address contractors withdraw when and how they choose; the relayer sees only what it relays." }
+  ]
+}

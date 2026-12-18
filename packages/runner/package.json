@@ -1,0 +1,23 @@
+{
+  "name": "@veilroll/runner",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Payroll runner for Hinkal on BNB Chain: plan / dry-run / live, with a write-ahead journal that never re-sends an unknown payment.",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "dry-run:mainnet": "tsx scripts/dry-run-mainnet.ts"
+  },
+  "dependencies": {
+    "@hinkal/common": "0.4.2",
+    "@veilroll/audit": "0.1.0",
+    "ethers": "6.17.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.23.16",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}

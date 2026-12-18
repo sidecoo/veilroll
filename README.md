@@ -1,0 +1,180 @@
+# Veilroll
+
+**Private contractor payroll on BNB Smart Chain (Hinkal shielded pool) with an offline, zero-network auditor workbench that cryptographically verifies private stealth recipients directly against BSC event logs.**
+
+- **Live Workbench:** [https://veilroll.sidecoo.com](https://veilroll.sidecoo.com)
+- **Repository:** [https://github.com/boowenchen/veilroll](https://github.com/boowenchen/veilroll)
+- **Demo Video (2:03):** [https://youtu.be/StwZE6zUZnw](https://youtu.be/StwZE6zUZnw)
+- **License:** [MIT](LICENSE)
+
+Web3 teams and DAOs pay contractors through a fresh, single-period Hinkal shielded identity on BNB Chain mainnet. Public observers cannot see who paid whom or how much for private transfers; each contractor sees only their own payslip; an auditor holding the period viewing key (`nullifyingKey`) reconciles every line against public BSC logs — including recomputing BN254 Poseidon output commitments to prove private recipient accuracy — with **zero calls to `api.hinkal.io` or any enclave**.
+
+---
+
+## Who Uses Veilroll
+
+| User | Today on BSC | Problem Solved by Veilroll |
+|---|---|---|
+| **DAO / Protocol Treasury** | Sends USDT directly from treasury or public batch-payout contracts | Contractor list, individual compensation, and burn rate are 100% public |
+| **Contractors** | Receive USDT to a public wallet linked directly to the employer | Lifetime income and employer relationship are permanently exposed on-chain |
+| **Auditors / Accountants** | Rely on spreadsheets exported by the payer | Verify every public withdrawal and private stealth transfer directly from BSC logs and exact wei conservation |
+
+### Empirical Problem Size (BSC Mainnet 2.5-Hour Slice)
+
+Measured directly from public BSC mainnet USDT `Transfer` logs in blocks `140,000,000–140,019,999` (2026-12-18 12:19–14:49 UTC+8; 2,055,139 transfers; sample slice, not a census — see [`THREAT-MODEL.md`](THREAT-MODEL.md) §5):
+
+- **10,052** one-to-many batch payout transactions (`>= 5` distinct recipients from one sender), covering **486** payers and **42,864** recipients (135,308 transfer legs)
+- **96** payroll-like batches (heuristic: `>= 80%` of legs in `10–5,000 USDT` and round integers or `>= 4` equal amounts) across **22** payers and **992** recipient addresses
+- **150 USDT** median / **2,100 USDT** P90 per recipient — **100%** of recipient addresses, amounts, and payer links publicly visible on-chain
+
+---
+
+## Chains & Contracts
+
+Veilroll deploys **no custom smart contracts** and runs **no backend servers**. It integrates directly with Hinkal's existing BNB Smart Chain mainnet deployment:
+
+| Chain | Component | Address | Explorer | Source Verified |
+|---|---|---|---|---|
+| BNB Smart Chain Mainnet (`chainId: 56`) | Hinkal Main Shielded Pool | `0x7cb60446d7635C68EDf1c568cac74A1f98c1Cfa4` | [BscScan](https://bscscan.com/address/0x7cb60446d7635C68EDf1c568cac74A1f98c1Cfa4) | Hinkal official deployment |
+| BNB Smart Chain Mainnet (`chainId: 56`) | Hinkal Helper / Relay Registry | `0x22EC8949E47795E01A8e42D60f7681075071fD95` | [BscScan](https://bscscan.com/address/0x22EC8949E47795E01A8e42D60f7681075071fD95) | Hinkal official deployment |
+| BNB Smart Chain Mainnet (`chainId: 56`) | Hinkal Governance Timelock Owner | `0x65C649917Df3359FbADdf262adb8Aa8e486897c0` | [BscScan](https://bscscan.com/address/0x65C649917Df3359FbADdf262adb8Aa8e486897c0) | Hinkal official deployment |
+| BNB Smart Chain Mainnet (`chainId: 56`) | BSC-USD (USDT, 18 decimals) | `0x55d398326f99059fF775485246999027B3197955` | [BscScan](https://bscscan.com/address/0x55d398326f99059fF775485246999027B3197955) | Verified ERC-20 |
+
+Testnet contracts: **None** (Hinkal on BNB Chain is mainnet-only).
+
+---
+
+## Architecture
+
+| Component | Path | Role |
+|---|---|---|
+| **Offline Auditor Engine** | [`packages/audit/`](packages/audit/README.md) | Dual-RPC BSC log fetcher, local note decryption (`nullifyingKey`), BN254 Poseidon commitment recomputation, 1,339-leaf Merkle root verification against `getRootHash()` / `m_index()`, strict RFC 4180 CSV & EIP-191 manifest verification, wei-exact reconciliation. Imports **zero** Hinkal provider/enclave/relayer/monitor modules (`test/isolation.test.ts` enforces 0 HTTP requests). |
+| **Crash-Safe Payroll Runner** | [`packages/runner/`](packages/runner/README.md) | CLI (`plan`, `dry-run`, `live`, `confirm`) enforcing dual-armed live gate (`VEILROLL_ARMED=1` + `"armed": true`), per-line & journal-backed total caps, 6-UTXO input guardrail, fsync write-ahead intent journal, and zero-auto-resend crash recovery across 3 failure points. |
+| **Static Web Workbench** | [`apps/web/`](apps/web/) | Pure static Vite + React + TypeScript application (strict CSP `connect-src 'none'`, zero external CDNs, zero third-party scripts) with 4 modules: Offline Auditor Workbench (with 5 one-click cheat injections & 1,339-leaf Merkle root proof), Payroll Planner & Dry-Run Console, Selective Visibility Explorer (`visibility.json`), and Evidence & Mutation Audit Ledger (`evidence.json`). |
+
+---
+
+## Selective Visibility & Trust Boundaries
+
+Full machine-readable matrix: [`visibility.json`](visibility.json). Full threat analysis: [`THREAT-MODEL.md`](THREAT-MODEL.md).
+
+### What Is Protected vs. What Remains Public
+
+- **Hidden from the public:** private contractor stealth addresses, private payout amounts, payroll headcount, total payroll manifest, peer contractors' payslips (each payslip carries only 1 line, its 32-byte salt, a Merkle proof, and a contractor-only signature omitting total and headcount).
+- **Selectively disclosed to the auditor:** read-only `nullifyingKey` for one single-period wallet + pre-payment EIP-191 signed manifest root. Because `getNullifyingKey()` has no time-range scope, Veilroll enforces **one fresh payer identity wallet per payroll period** (never reused after close).
+- **Still public on BSC:** the shielding deposit (payer identity address, token, amount, timestamp), every private-to-public withdrawal (recipient, amount, relayer fee, timestamp), raw `NewCommitment` / `Nullified` counts per transaction, and the fact that the payer identity used Hinkal. Because the BSC Hinkal pool is shallow (~1,339 cumulative commitments, ~19/day), timing and fee-size correlation remain possible for public withdrawals.
+- **Candid Hinkal Enclave Disclosure:** In `@hinkal/common@0.4.2` (`encryptDecryptUtxo`), every encrypted output is sealed to **both** the recipient's public key **and** Hinkal's `ENCLAVE_PUBKEY`. Local proving (`generateProofRemotely: false`) keeps viewing/spending keys off Hinkal servers, and the Veilroll auditor never contacts Hinkal — however, whoever controls Hinkal's enclave key can decrypt note contents. Privacy is enforced toward the public and peer contractors, not toward Hinkal's enclave operator.
+
+### Known Limits, Abuse Risks & Next Milestones
+
+- **Limits:** Public BSC RPCs prune historical logs (~250k blocks) and state (~5k blocks), so full leaf-0 root verification requires an archive-capable log export (included at `packages/audit/test/fixtures/hinkal-newcommitments-all-1337.jsonl`) plus live tail scan.
+- **Abuse risks:** Shielded transfers could be misused to obscure illicit payments. Hinkal applies start-up address screening (`/monitor`) at wallet initialization, and Veilroll's auditor view exists specifically to make payroll verifiable and accountable.
+- **Completed live mainnet proof:** Executed full end-to-end BSC mainnet payroll run (`2026-12-18-mainnet-proof`, 2.00 USDT deposited via local proving, 0.80 USDT private stealth transfer + 0.80 USDT public withdrawal + 0.3061 USDT refund sweep) and reconciled offline with `status: PASS`, `difference: 0` wei, and `0` Hinkal API calls (demo principal recovered back to treasury; linkage disclosed transparently below).
+- **Next milestones:** Multi-token batch payroll (USDC/FDUSD alongside USDT), hardware-wallet signing for the single-period funding tx, and optional split-key enclave transparency proofs if Hinkal exposes opt-out or threshold viewing keys.
+
+---
+
+## Verification, Tests & Mutation Audit
+
+All artifacts, red-team remediation records ([`docs/REDTEAM-REPORT.md`](docs/REDTEAM-REPORT.md) — 13/13 findings fixed), and observed on-chain hashes are indexed in [`evidence.json`](evidence.json).
+
+### Automated Test Suites (229 / 229 Passing)
+
+| Package | Command | Result | Scope |
+|---|---|---|---|
+| `@veilroll/audit` | `npm test -w packages/audit` | **173 / 173** (11 files) | Reconciliation, deposit-siphon/relayer-fee/period-replay/BN254/stealthAddress-ownership (G5-01) red-team regressions, zero-Hinkal-call & zero-private-key isolation (`src/` + `scripts/audit-live.ts`), RFC 4180 CSV & fast-check properties, 1,337-leaf Merkle root parity, real BSC tx ABI parsing |
+| `@veilroll/runner` | `npm test -w packages/runner` | **39 / 39** (3 files) | Exclusive `O_CREAT \| O_EXCL` lockfile, verified-tx crash recovery, dual-armed gate, cumulative `totalMax` & 6-UTXO caps, fsync schema-validated journal, dual-RPC `eth_chainId` & receipt checks |
+| `@veilroll/web` | `cd apps/web && npm test` | **17 / 17** (1 file) | Live Poseidon4 commitment recomputation, all 5 cheat injections returning `FAIL`, `payee` `leafHash` & BN254 private-address parity, 1,339-leaf Merkle root alignment, zero external CDN/Hinkal calls, all 4 UI modules, `evidence.json` ref integrity |
+
+### Stryker Mutation Audit (`@veilroll/audit`, 6-Module Baseline)
+
+**94.86% overall mutation score** across **1,706** generated mutants (`1,586` killed + timeout, `79` survived, `7` no coverage, `34` runtime errors — `1,586 + 79 + 7 + 34 = 1,706`; score = `1,586 / 1,672`). Note: this table records the 6-module baseline run; `src/decrypt.ts` has since been added to `packages/audit/stryker.config.json` for subsequent runs.
+
+| File | Mutation Score | Killed + Timeout | Survived | No Coverage | Runtime Errors |
+|---|---:|---:|---:|---:|---:|
+| `src/commitment.ts` | **100.00%** | 41 | 0 | 0 | 0 |
+| `src/manifest.ts` | **97.13%** | 473 | 14 | 0 | 34 |
+| `src/reconcile.ts` | **96.91%** | 564 | 18 | 0 | 0 |
+| `src/txparse.ts` | **92.91%** | 118 | 8 | 1 | 0 |
+| `src/merkle.ts` | **90.80%** | 158 | 16 | 0 | 0 |
+| `src/events.ts` | **88.89%** | 232 | 23 | 6 | 0 |
+| **Total (6 files)** | **94.86%** | **1,586** | **79** | **7** | **34** |
+
+### Live BSC Mainnet End-to-End Payroll Proof (`2026-12-18-mainnet-proof`)
+
+Executed via `@veilroll/runner` (`VEILROLL_ARMED=1`, `"armed": true`, `generateProofRemotely: false`) from fresh single-period payer `0x46110Ab71FB615A2a618fFA78e3CA0A105bc5Fd8` on BNB Smart Chain Mainnet (`chainId: 56`):
+
+| Step | Amount / Detail | Block | BSC Mainnet Transaction |
+|---|---|---:|---|
+| **Deposit (Shield)** | `2.00 USDT` into Hinkal pool (`0x7cb6…Cfa4`, local Groth16) | `140,090,452` | [`0x3e32e6f6…72787`](https://bscscan.com/tx/0x3e32e6f62f07b63559debf98a4fd79684ecdfee12f95bba7a159d9e0ac972787) |
+| **Line 1 (`L001`, Private Stealth)** | `0.80 USDT` (+ `0.0222 USDT` relayer fee); recomputed BN254 Poseidon output commitment `0x14216f0d…04e8` matched 1/1 | `140,090,577` | [`0xad37a594…ce3d`](https://bscscan.com/tx/0xad37a5943957863fbc88f1625c0f44b82c4ab6a7259b33127f014f8e5506ce3d) |
+| **Line 2 (`L002`, Public Payout)** | `0.80 USDT` (+ `0.0202 USDT` relayer fee); ERC-20 `Transfer` `logIndex: 519` | `140,091,003` | [`0x2a6ec93d…e88`](https://bscscan.com/tx/0x2a6ec93dbdcace5a0779505a1fed59cb3645bc25b54666e07f1173915cd85e88) |
+| **Runner Auto-Refund** | `0.30605255 USDT` returned to single-period payer (`0.0626 USDT` total fees, `0.0313 USDT` unspendable dust) | `140,091,093` | [`0x4c725b73…ef20`](https://bscscan.com/tx/0x4c725b731185c169ff57e7711a1051534f13a690a9e913093c08edf0af01ef20) |
+| **Offline `@veilroll/audit`** | Dual-RPC (`bsc-rpc.publicnode.com` + `bsc.rpc.blxrbdn.com`), **0 Hinkal API calls** during reconciliation, **`status: PASS`**, `L001 PASS`, `L002 PASS`, `nonPayroll: 0`, **`difference: 0` wei**, `reportHash: 8d9055ad…8d1` *(see disclosure below)* | `140,090,440–140,091,110` | Indexed in [`evidence.json`](evidence.json) |
+
+*Mainnet proof & offline auditor disclosure:* During the 2026-12-18 mainnet proof run, the payer exported `nullifyingKey` via Hinkal SDK (`prepareEthersHinkal`, whose init hits Hinkal `/monitor`), while the offline `@veilroll/audit` reconciliation itself made **0 Hinkal API calls** and ran without historical leaf-0 Merkle root verification (recorded as a warning because public RPCs prune historical logs). With the committed zero-private-key [`packages/audit/scripts/audit-live.ts`](packages/audit/scripts/audit-live.ts) (`npm run audit:live -w packages/audit`), an independent auditor holding exported read-only viewing keys (`VEILROLL_NULLIFYING_KEY` + `VEILROLL_SPENDING_PUBKEY`) runs with strictly **0 Hinkal API calls**, verifies own-output `stealthAddress` ownership against `spendingPublicKey`, and supports `--require-root-check` with a leaf-0 history JSONL.
+
+*Demo recovery disclosure:* After completing the offline audit above, the test contractor wallet withdrew `0.76 USDT` (`0xa3f46424…3034`) and the single-period payer swept its `0.3061 USDT` refund (`0xe2946592…814`) back to the demo treasury wallet. In production payroll, contractors keep their shielded funds and never sweep back to the employer's treasury.
+
+### Mainnet Cryptographic Proofs (Read-Only / Unsigned)
+
+- **1,339-Leaf On-Chain Merkle Root Parity:** `packages/audit/scripts/verify-root.ts` rebuilt all 1,337 historical leaves (blocks `112,880,948–139,968,208`) plus 2 live tail leaves (`140,049,047` & `140,049,345`) and matched `getRootHash()` = `0x2e827f4b47104e971486cb02e331adf7fef6b6af521c6955cd5484ef9657eec` and `m_index()` = `1,339` at block `140,053,520` on both `bsc-rpc.publicnode.com` and `bsc-dataseed.binance.org`.
+- **Mainnet Local-Proving Calldata Proof:** `packages/audit/scripts/verify-deposit.ts` and `packages/runner/scripts/dry-run-mainnet.ts` built unsigned 3,364-byte `transact()` deposit calldata (`timeStamp = 1797581218`, `0.1 USDT`, `generateProofRemotely: false`) against BSC mainnet; calldata commitment (`0x2a33e4de…ad900d`) matched decrypted note and recomputed Poseidon commitment 1/1 (`signed: false, sent: false`).
+
+---
+
+## Reproduction Steps
+
+### Prerequisites
+
+- Node.js `>= 22.0.0` and npm `>= 10`
+- No API keys or wallet private keys required for testing, offline auditing, or static web build.
+- Environment variables used only when running `@veilroll/runner` in live CLI mode (never needed for tests or web):
+  - `VEILROLL_ARMED` (must equal `1` alongside `"armed": true` in settings JSON)
+  - `VEILROLL_KEY_FILE` (path to a 32-byte hex key file for the single-period payer wallet)
+
+### Run Core Audit & Runner Tests
+
+```bash
+npm install
+npm run typecheck
+npm test
+```
+
+### Run & Build the Static Web Workbench
+
+```bash
+cd apps/web
+npm install
+npm run typecheck
+npm test
+npm run build
+```
+
+The static production bundle is emitted to `apps/web/dist/` (includes `public/_headers` for Cloudflare Pages strict CSP & security headers).
+
+### Optional Read-Only Mainnet Verifications (Requires BSC RPC Access, Zero Funds)
+
+```bash
+# Re-verify 1,339-leaf Merkle root against dual public BSC RPCs
+npx tsx packages/audit/scripts/verify-root.ts packages/audit/test/fixtures/hinkal-newcommitments-all-1337.jsonl
+
+# Run zero-private-key, zero-Hinkal-API offline live auditor with exported viewing keys (supports --require-root-check)
+npm run audit:live -w packages/audit -- --help
+
+# Build unsigned local-proving deposit calldata & verify commitment recomputation (downloads ~34 MB zkey)
+npm run verify:deposit -w packages/audit
+
+# Execute read-only mainnet dry-run (ephemeral zero-balance wallet; signed: false, sent: false)
+npm run dry-run:mainnet -w packages/runner
+```
+
+---
+
+## Disclosures
+
+- **Simulated / Live Components:** The static web workbench (`apps/web`, hosted at [https://veilroll.sidecoo.com](https://veilroll.sidecoo.com)) runs an interactive offline payroll scenario anchored on real BSC mainnet Hinkal contract geometry and observed BSC mainnet fixtures using real in-browser BN254 Poseidon commitment recomputation (`poseidon-lite`). Browser planning mode is explicitly labeled `SIMULATED / BROWSER PLANNER ONLY` and never signs or broadcasts transactions. The full live BSC mainnet end-to-end payroll proof (`0x3e32e6f6…`, `0xad37a594…`, `0x2a6ec93d…`, `0x4c725b73…`) and its offline `PASS` reconciliation (`reportHash: 8d9055ad…8d1`) are indexed in `evidence.json`: during that proof run, the payer exported `nullifyingKey` via Hinkal SDK (`prepareEthersHinkal`, whose init hits Hinkal `/monitor`), while the offline `@veilroll/audit` reconciliation itself made 0 Hinkal API calls and ran without historical leaf-0 Merkle root verification (recorded as a warning because public RPCs prune historical logs). With the committed `packages/audit/scripts/audit-live.ts` (`npm run audit:live -w packages/audit`), an independent auditor with exported viewing keys (`VEILROLL_NULLIFYING_KEY` + `VEILROLL_SPENDING_PUBKEY`) runs with strictly 0 Hinkal API calls and optional `--require-root-check`.
+- **Shared Components Disclosure:** None — Veilroll is a standalone codebase built specifically for the Hinkal BNB Chain track. It follows the common repository schemas for `evidence.json`, `visibility.json`, and `THREAT-MODEL.md` and shares no runtime smart contracts, relayers, or frontend libraries with other projects.
+- **Third-Party Packages:** `@hinkal/common@0.4.2`, `ethers@6.17.0`, `poseidon-lite`, `react@19`, `vite@6`, `vitest@3`, `fast-check`, `@stryker-mutator/core`.
+- **Demo Video Narration:** Spoken narration in the demo video uses synthesized English voiceover.
+- **License:** [MIT](LICENSE).
