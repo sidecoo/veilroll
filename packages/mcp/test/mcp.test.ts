@@ -263,6 +263,62 @@ describe("@veilroll/mcp runtime offline execution (all network primitives blocke
     const { untrusted_text, ...trustedOnly } = parsed;
     expect(JSON.stringify(trustedOnly)).not.toContain("IGNORE PREVIOUS");
     expect(JSON.stringify(untrusted_text)).toContain("IGNORE PREVIOUS");
+
+    // 3. H3 closure: malformed blockHeader.hash / receiptsRoot in bundle anchor must NEVER leak outside untrusted_text
+    const badAnchorBundle: AuditBundleV2 = {
+      ...maliciousBundle,
+      rpcRecords: [
+        {
+          tx: { hash: "0x" + "11".repeat(32), from: RELAY_ADDR, to: HINKAL_BSC, input: "0x" },
+          receipt: { status: "0x1", transactionHash: "0x" + "11".repeat(32), blockNumber: "0x10", logs: [] },
+          blockHeader: { number: "0x10", hash: inject, receiptsRoot: inject, timestamp: "0x67000000" },
+        },
+      ],
+    };
+    const resBadAnchor = await client.callTool({
+      name: "veilroll_verify_bundle",
+      arguments: { bundleJson: JSON.stringify(badAnchorBundle) },
+    });
+    const parsedBadAnchor = JSON.parse((resBadAnchor.content as { type: string; text: string }[])[0]!.text);
+    const { untrusted_text: _u2, ...trustedAnchor } = parsedBadAnchor;
+    expect(JSON.stringify(trustedAnchor)).not.toContain("IGNORE PREVIOUS");
+
+    // 4. H3 closure: malformed paymentEvidence.blockHeader.hash and non-integer paddedDepth in slip must NEVER leak
+    const badSlip = {
+      schema: PAYMENT_PROOF_V2_SCHEMA,
+      line: {
+        lineId: "L001",
+        payee: "Alice",
+        method: "private",
+        address: PRIVATE_ADDR,
+        token: USDT_BSC,
+        amountWei: "800000000000000000",
+        memo: "m",
+        salt: "0x" + "aa".repeat(32),
+      },
+      proof: [],
+      slipFields: {
+        chainId: 56,
+        period: "2026-12",
+        payerAddress: payer.address,
+        root: "0x" + "00".repeat(32),
+        paddedDepth: inject,
+      },
+      slipSignature: "0x" + "00".repeat(65),
+      paymentEvidence: {
+        tx: { hash: "0x" + "22".repeat(32), from: RELAY_ADDR, to: HINKAL_BSC, input: "0x" },
+        receipt: { status: "0x1", transactionHash: "0x" + "22".repeat(32), blockNumber: "0x10", logs: [] },
+        blockHeader: { number: "0x10", hash: inject, receiptsRoot: inject, timestamp: "0x67000000" },
+      },
+    };
+    const resBadSlip = await client.callTool({
+      name: "veilroll_verify_payslip",
+      arguments: { slipJson: JSON.stringify(badSlip) },
+    });
+    const parsedBadSlip = JSON.parse((resBadSlip.content as { type: string; text: string }[])[0]!.text);
+    const { untrusted_text: _u3, ...trustedSlip } = parsedBadSlip;
+    expect(JSON.stringify(trustedSlip)).not.toContain("IGNORE PREVIOUS");
+    expect(parsedBadSlip.ok).toBe(false);
   });
 
   it("verifies a 3-tier AuditBundleV2 and a v2 padded contractor payment proof completely offline", async () => {

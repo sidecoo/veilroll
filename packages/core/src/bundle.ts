@@ -369,13 +369,22 @@ export function verifyAuditBundle(
     for (const prob of parsed.problems) t1Problems.push(`tx ${parsed.txHash}: ${prob}`);
 
     parsedList.push({ parsed, header: rec.blockHeader });
+    const safeTxHash = HEX_HASH_RE.test(parsed.txHash) ? parsed.txHash.toLowerCase() : "";
+    const safeBlockHash =
+      typeof rec.blockHeader.hash === "string" && HEX_HASH_RE.test(rec.blockHeader.hash)
+        ? rec.blockHeader.hash.toLowerCase()
+        : "";
+    const safeReceiptsRoot =
+      typeof rec.blockHeader.receiptsRoot === "string" && HEX_HASH_RE.test(rec.blockHeader.receiptsRoot)
+        ? rec.blockHeader.receiptsRoot.toLowerCase()
+        : "";
     anchors.push({
-      txHash: parsed.txHash,
+      txHash: safeTxHash,
       blockNumber: headerNum,
-      blockHash: typeof rec.blockHeader.hash === "string" ? rec.blockHeader.hash.toLowerCase() : "",
-      receiptsRoot: typeof rec.blockHeader.receiptsRoot === "string" ? rec.blockHeader.receiptsRoot.toLowerCase() : "",
+      blockHash: safeBlockHash,
+      receiptsRoot: safeReceiptsRoot,
       timestampUtc: new Date(tsSec * 1000).toISOString(),
-      bscScanTxUrl: `https://bscscan.com/tx/${parsed.txHash}`,
+      bscScanTxUrl: safeTxHash ? `https://bscscan.com/tx/${safeTxHash}` : "",
       bscScanBlockUrl: `https://bscscan.com/block/${headerNum}`,
       observedCommitments: parsed.newCommitments.map((nc) => hex64(nc.commitment)),
       observedPublicTransfers: parsed.payouts.map((p) => ({ to: p.to, amountWei: p.amount.toString() })),
@@ -907,20 +916,29 @@ export function verifyPaymentProof(
       const parsed = parseHinkalTx(tx, receipt, hinkal);
       const blockNumber = Number(BigInt(blockHeader.number));
       const tsSec = Number(BigInt(blockHeader.timestamp));
+      const safeTxHash = HEX_HASH_RE.test(parsed.txHash) ? parsed.txHash.toLowerCase() : "";
+      const safeBlockHash =
+        typeof blockHeader.hash === "string" && HEX_HASH_RE.test(blockHeader.hash) ? blockHeader.hash.toLowerCase() : "";
+      const safeReceiptsRoot =
+        typeof blockHeader.receiptsRoot === "string" && HEX_HASH_RE.test(blockHeader.receiptsRoot)
+          ? blockHeader.receiptsRoot.toLowerCase()
+          : "";
+      if (!safeBlockHash) problems.push("attached paymentEvidence has malformed blockHeader.hash");
+      if (!safeReceiptsRoot) problems.push("attached paymentEvidence has malformed blockHeader.receiptsRoot");
       anchor = {
-        txHash: parsed.txHash,
+        txHash: safeTxHash,
         blockNumber,
-        blockHash: blockHeader.hash.toLowerCase(),
-        receiptsRoot: blockHeader.receiptsRoot.toLowerCase(),
+        blockHash: safeBlockHash,
+        receiptsRoot: safeReceiptsRoot,
         timestampUtc: new Date(tsSec * 1000).toISOString(),
-        bscScanTxUrl: `https://bscscan.com/tx/${parsed.txHash}`,
+        bscScanTxUrl: safeTxHash ? `https://bscscan.com/tx/${safeTxHash}` : "",
         bscScanBlockUrl: `https://bscscan.com/block/${blockNumber}`,
         observedCommitments: parsed.newCommitments.map((nc) => hex64(nc.commitment)),
         observedPublicTransfers: parsed.payouts.map((p) => ({ to: p.to, amountWei: p.amount.toString() })),
       };
       if (!parsed.success || !parsed.toHinkal) {
         problems.push("attached payment transaction failed or did not target Hinkal contract");
-      } else if (parsed.blockHash && parsed.blockHash !== blockHeader.hash.toLowerCase()) {
+      } else if (safeBlockHash && parsed.blockHash && parsed.blockHash !== safeBlockHash) {
         problems.push("receipt blockHash does not match attached blockHeader.hash");
       } else if (bundle.line.method === "private") {
         if (!parsed.circom) {
@@ -977,12 +995,16 @@ export function verifyPaymentProof(
       sameAddr(bundle.slipFields.payerAddress, opts!.expectedPayerAddress!),
   );
 
+  const rawDepth = leaksHeadcountLowerBound ? bundle.proof.length : (bundle as PaymentProofBundleV2).slipFields.paddedDepth;
+  const safeDepth = Number.isInteger(rawDepth) && rawDepth >= 0 && rawDepth <= 20 ? rawDepth : null;
   const privacyDisclosures = [
     "Hidden from verifier: total payroll amount, colleagues' lines, and other contractors' addresses.",
     "Trust boundary: the on-chain receipt proves this exact commitment paid your stealth address; WHO the employer is comes solely from the EIP-191 signature and must be matched against a known employer address.",
     leaksHeadcountLowerBound
       ? `v1 format disclosure: line seq and unpadded Merkle depth (${bundle.proof.length}) leak a lower bound on payroll headcount. Use veilroll/v2/payment-proof (fixed 2^8 padded tree, no seq) to hide headcount.`
-      : `v2 fixed-capacity tree (depth ${(bundle as PaymentProofBundleV2).slipFields.paddedDepth}): leaf omits seq and pads to ${1 << Math.min(20, Math.max(0, (bundle as PaymentProofBundleV2).slipFields.paddedDepth))} slots so headcount is not leaked.`,
+      : safeDepth !== null
+        ? `v2 fixed-capacity tree (depth ${safeDepth}): leaf omits seq and pads to ${1 << safeDepth} slots so headcount is not leaked.`
+        : "v2 fixed-capacity tree: invalid paddedDepth value.",
   ];
 
   const slipSignatureOk = Boolean(payerSigner && sameAddr(payerSigner, bundle.slipFields.payerAddress));

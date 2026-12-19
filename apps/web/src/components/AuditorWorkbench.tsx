@@ -511,9 +511,13 @@ export function AuditorWorkbench() {
                         : "Unattested"}
                     </span>{" "}
                     {bundleResult.tier3ViewingKeyBoundary.status === "ATTESTED_BY_CLI_AUDITOR" &&
-                      bundleResult.sourceLabel === "built-in-mainnet-proof" && (
+                      (bundleResult.sourceLabel === "built-in-mainnet-proof" ? (
                         <span style={{ color: "var(--ink-secondary)" }}>(Self-attested Veilroll team key; no external CPA)</span>
-                      )}
+                      ) : (
+                        <span style={{ color: "var(--ink-secondary)" }}>
+                          (Self-attested signer — verify this address matches your known auditor)
+                        </span>
+                      ))}
                   </li>
                   <li>
                     Full-Tree Merkle Root Check:{" "}

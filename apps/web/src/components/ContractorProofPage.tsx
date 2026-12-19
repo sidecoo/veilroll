@@ -119,6 +119,7 @@ export function ContractorProofPage() {
             onClick={() => {
               setPreset("custom");
               setTamper("none");
+              setExpectedEmployer("");
             }}
           >
             Import Custom Slip JSON
