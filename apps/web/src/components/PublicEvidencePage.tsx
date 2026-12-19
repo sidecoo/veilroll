@@ -81,6 +81,9 @@ export function PublicEvidencePage() {
                 <th scope="col" className="align-right">
                   P90 Candidates
                 </th>
+                <th scope="col" className="align-right">
+                  0-Candidate Spends (n=32)
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -99,17 +102,31 @@ export function PublicEvidencePage() {
                   <td data-label="P90" className="mono align-right">
                     {w.p90Candidates}
                   </td>
+                  <td data-label="0-Candidate Spends" className="mono align-right">
+                    {w.zeroCandidateSpends} / {BSC_SHALLOW_POOL_EMPIRICAL.spends}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
         <p style={{ margin: "0.75rem 0 0", fontSize: "0.82rem", color: "var(--ink-secondary)" }}>
-          Key takeaway: {BSC_SHALLOW_POOL_EMPIRICAL.spendsWithin1hOfDepositPct}% of observed BSC Hinkal spends occurred within
-          1 hour of a preceding deposit (min delay: {BSC_SHALLOW_POOL_EMPIRICAL.nearestDepositToSpendMinBlocks} blocks ≈ 6 s).
-          Public-withdrawal-only payouts in a shallow pool remain trivially linkable unless paired with Private→Private stealth
-          transfers, multi-hour delays, and fee-denomination awareness.
+          <strong>Methodology &amp; Zero-Candidate Disclosure:</strong> {BSC_SHALLOW_POOL_EMPIRICAL.sampleMethodologyNote}{" "}
+          {BSC_SHALLOW_POOL_EMPIRICAL.spendsWithin1hOfDepositPct}% of observed spends occurred within 1 hour of a preceding deposit
+          (min delay: {BSC_SHALLOW_POOL_EMPIRICAL.nearestDepositToSpendMinBlocks} blocks ≈ 6 s).
         </p>
+        <div className="notice notice-warn" style={{ marginBlockStart: "0.75rem" }}>
+          <strong>Self-Demonstrated Mainnet Fee Inversion (Our Own Live L001 Tx):</strong> On BSC mainnet, Hinkal sets{" "}
+          <span className="mono">variableRate = 0</span> and embeds its 25 bps surcharge inside the public{" "}
+          <span className="mono">flatFee</span>. On our own live proof, private transfer <span className="mono">L001</span> (
+          <a href="https://bscscan.com/tx/0xad37a5943957863fbc88f1625c0f44b82c4ab6a7259b33127f014f8e5506ce3d" target="_blank" rel="noopener noreferrer">
+            0xad37…ce3d ↗
+          </a>
+          ) paid <span className="mono">0.022208 USDT</span> vs simultaneous public baseline <span className="mono">0.020208 USDT</span>{" "}
+          (<span className="mono">0x2a6e…e88</span>) → subtracting the baseline yields{" "}
+          <span className="mono">0.0020 / 0.0025 = 0.800 USDT exact</span>. Split private payouts into standard denominations to
+          mitigate fee-delta leakage.
+        </div>
       </section>
 
       <VisibilityExplorer />

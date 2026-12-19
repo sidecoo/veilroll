@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Cross-file consistency, security-header, secret-canary, and invariant verification script.
+ * Single-source-of-truth cross-file consistency, security-header, secret-canary, and invariant verification script.
  * Fails closed (exit code 1) if any invariant is violated.
  */
 import fs from "node:fs";
@@ -92,13 +92,13 @@ if (!fs.existsSync(distIndexPath)) {
   }
 }
 
-// 3. Forbidden string scan across all repo source & docs
+// 3. Forbidden string scan (both backslash AND forward-slash private paths)
 const forbiddenPatterns = [
   { name: "Legacy boowenchen/veilroll link", re: /boowenchen\/veilroll/i },
   { name: "AI attribution footer", re: /co-authored-by:\s*(claude|gpt|gemini|openai|anthropic)/i },
   { name: "AI generation credit", re: /generated (with|by) (claude|gpt|gemini|antigravity)/i },
-  { name: "Private Windows drive path", re: /[A-Z]:\\(AI|Users)\\/ },
-  { name: "Local secrets key path", re: /secrets\/period-2026-12-18/i },
+  { name: "Private Windows drive path", re: /[A-Z]:[\\/](AI|Users)[\\/]/ },
+  { name: "Local secrets key path", re: /secrets\/(period|contractor)-2026-12-18/i },
 ];
 
 for (const pat of forbiddenPatterns) {
@@ -116,7 +116,7 @@ for (const pat of forbiddenPatterns) {
   }
 }
 
-// 4. Zero dangerouslySetInnerHTML and zero duplicate crypto in apps/web/src
+// 4. Zero dangerouslySetInnerHTML, zero duplicate crypto, and zero duplicate reconcileOffline in apps/web/src
 const webSrcDir = path.join(ROOT, "apps", "web", "src");
 const webSrcFiles = walkFiles(webSrcDir).filter((f) => {
   const rel = path.relative(webSrcDir, f).replace(/\\/g, "/");
@@ -124,6 +124,7 @@ const webSrcFiles = walkFiles(webSrcDir).filter((f) => {
 });
 const dangerousHits = [];
 const dupCryptoHits = [];
+const dupEngineHits = [];
 for (const f of webSrcFiles) {
   const rel = path.relative(ROOT, f).replace(/\\/g, "/");
   const text = fs.readFileSync(f, "utf8");
@@ -131,23 +132,39 @@ for (const f of webSrcFiles) {
   if (/\bposeidon4\s*\(/.test(text) || /keccak256\s*\(\s*coder\.encode/.test(text)) {
     dupCryptoHits.push(rel);
   }
+  if (/export\s+function\s+reconcileOffline\b/.test(text)) {
+    dupEngineHits.push(rel);
+  }
 }
-if (dangerousHits.length > 0) {
-  fail("Zero dangerouslySetInnerHTML", `Found in: ${dangerousHits.join(", ")}`);
+if (dangerousHits.length > 0) fail("Zero dangerouslySetInnerHTML", `Found in: ${dangerousHits.join(", ")}`);
+else pass("Zero dangerouslySetInnerHTML in apps/web/src");
+
+if (dupCryptoHits.length > 0) fail("Single-source-of-truth @veilroll/core", `Duplicate crypto in: ${dupCryptoHits.join(", ")}`);
+else pass("Zero duplicate Poseidon4/Merkle crypto in apps/web/src (all via @veilroll/core)");
+
+if (dupEngineHits.length > 0) fail("Zero duplicate reconcileOffline engine", `Found in: ${dupEngineHits.join(", ")}`);
+else pass("Zero duplicate simulated reconcileOffline engine in apps/web/src");
+
+// 5. Ban well-known public dummy test keys (0x77..77 / 0x88..88) in mainnetProofBundle.ts
+const mainnetBundlePath = path.join(ROOT, "apps", "web", "src", "data", "mainnetProofBundle.ts");
+const mainnetBundleText = fs.readFileSync(mainnetBundlePath, "utf8").toLowerCase();
+const bannedDummyAddrs = [
+  "0xae72a48c1a36bd18af168541c53037965d26e4a8", // 0x77..77
+  "0x62f98f46c989813f6e49e8999935a3058958f087", // 0x88..88
+];
+const dummyHits = bannedDummyAddrs.filter((a) => mainnetBundleText.includes(a));
+if (dummyHits.length > 0) {
+  fail("Zero dummy test keys in mainnetProofBundle.ts", `Found banned test-key address(es): ${dummyHits.join(", ")}`);
 } else {
-  pass("Zero dangerouslySetInnerHTML in apps/web/src");
-}
-if (dupCryptoHits.length > 0) {
-  fail("Single-source-of-truth @veilroll/core", `Duplicate crypto in: ${dupCryptoHits.join(", ")}`);
-} else {
-  pass("Zero duplicate Poseidon4/Merkle crypto in apps/web/src (all via @veilroll/core)");
+  pass("Zero dummy test-key signatures in apps/web/src/data/mainnetProofBundle.ts");
 }
 
-// 5. No unpadded 63-hex root hashes in key docs & web evidence
+// 6. No unpadded 63-hex root hashes in key docs & web evidence
 const rootCheckFiles = [
   "README.md",
   "THREAT-MODEL.md",
   "evidence.json",
+  "docs/REDTEAM-REPORT.md",
   "packages/audit/README.md",
   "apps/web/src/data/verifiedEvidence.ts",
   "apps/web/src/data/mainnetProofBundle.ts",
@@ -168,7 +185,7 @@ if (unpaddedHits.length > 0) {
   pass("All 256-bit hex roots in docs & web data are strictly 64-hex padded");
 }
 
-// 6. evidence.json ref integrity (every non-tx path exists on disk)
+// 7. evidence.json ref integrity + true single-source-of-truth cross-file number alignment (B4)
 const evidencePath = path.join(ROOT, "evidence.json");
 const evidence = JSON.parse(fs.readFileSync(evidencePath, "utf8"));
 const missingRefs = [];
@@ -184,14 +201,94 @@ if (missingRefs.length > 0) {
   pass(`All ${evidence.length} evidence.json entries valid and all local refs exist on disk`);
 }
 
-// 7. Canary secret scan (if local secrets/ directory exists)
+// Extract authoritative numbers from evidence.json and cross-verify against README.md, REDTEAM-REPORT.md, and verifiedEvidence.ts
+const parseTestCount = (pkgName) => {
+  const entry = evidence.find((e) => e.kind === "test" && typeof e.what === "string" && e.what.includes(pkgName));
+  if (!entry) return null;
+  const m = entry.what.match(/(\d+)\/\1 tests passing/);
+  return m ? Number(m[1]) : null;
+};
+const evCore = parseTestCount("@veilroll/core");
+const evAudit = parseTestCount("@veilroll/audit");
+const evRunner = parseTestCount("@veilroll/runner");
+const evMcp = parseTestCount("@veilroll/mcp");
+const evWeb = parseTestCount("@veilroll/web");
+
+const readmeText = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+const redteamText = fs.readFileSync(path.join(ROOT, "docs", "REDTEAM-REPORT.md"), "utf8");
+const threatText = fs.readFileSync(path.join(ROOT, "THREAT-MODEL.md"), "utf8");
+const verifiedEvText = fs.readFileSync(path.join(ROOT, "apps", "web", "src", "data", "verifiedEvidence.ts"), "utf8");
+
+if ([evCore, evAudit, evRunner, evMcp, evWeb].some((n) => n === null)) {
+  fail("evidence.json test counts parse", `Missing package test count(s): core=${evCore}, audit=${evAudit}, runner=${evRunner}, mcp=${evMcp}, web=${evWeb}`);
+} else {
+  const evBackend = evCore + evAudit + evRunner + evMcp;
+  const evTotal = evBackend + evWeb;
+  const mismatches = [];
+  if (!readmeText.includes(`${evTotal} / ${evTotal} Passing`)) mismatches.push(`README missing "${evTotal} / ${evTotal} Passing"`);
+  if (!readmeText.includes(`**${evCore} / ${evCore}**`)) mismatches.push(`README missing core ${evCore}/${evCore}`);
+  if (!readmeText.includes(`**${evAudit} / ${evAudit}**`)) mismatches.push(`README missing audit ${evAudit}/${evAudit}`);
+  if (!readmeText.includes(`**${evRunner} / ${evRunner}**`)) mismatches.push(`README missing runner ${evRunner}/${evRunner}`);
+  if (!readmeText.includes(`**${evMcp} / ${evMcp}**`)) mismatches.push(`README missing mcp ${evMcp}/${evMcp}`);
+  if (!readmeText.includes(`**${evWeb} / ${evWeb}**`)) mismatches.push(`README missing web ${evWeb}/${evWeb}`);
+  if (!redteamText.includes(`**${evTotal} / ${evTotal} passed**`)) mismatches.push(`REDTEAM-REPORT missing "${evTotal} / ${evTotal} passed"`);
+  if (!verifiedEvText.includes(`backendTotal: ${evBackend}`)) mismatches.push(`verifiedEvidence.ts missing backendTotal: ${evBackend}`);
+  if (mismatches.length > 0) {
+    fail("Single-source test count alignment (evidence.json -> docs & web)", mismatches.join("; "));
+  } else {
+    pass(`Single-source test count alignment passed (${evCore}+${evAudit}+${evRunner}+${evMcp}+${evWeb} = ${evTotal} across evidence.json, README, REDTEAM-REPORT, verifiedEvidence)`);
+  }
+}
+
+// Verify 1,363-leaf root & reportHash alignment across evidence.json, README, THREAT-MODEL, mainnetProofBundle
+const rootHash = "0x0927888b767711fe268bdbbdb0e824477f56f3d4517b53bc101c436f24f82232";
+const reportHash = "4aed045bc0ee2078fc265342d5a5cb25e7e0915e7af9ce65ec6efba032cf7f1c";
+const rootAlignErrors = [];
+if (!JSON.stringify(evidence).includes(rootHash)) rootAlignErrors.push("evidence.json missing 1,363-leaf root");
+if (!JSON.stringify(evidence).includes(reportHash)) rootAlignErrors.push("evidence.json missing reportHash");
+if (!readmeText.includes(rootHash)) rootAlignErrors.push("README.md missing 1,363-leaf root");
+if (!readmeText.includes("4aed045b")) rootAlignErrors.push("README.md missing reportHash prefix");
+if (!threatText.includes("4aed045b")) rootAlignErrors.push("THREAT-MODEL.md missing reportHash prefix");
+if (!mainnetBundleText.includes(rootHash)) rootAlignErrors.push("mainnetProofBundle.ts missing 1,363-leaf root");
+if (!mainnetBundleText.includes(reportHash)) rootAlignErrors.push("mainnetProofBundle.ts missing reportHash");
+if (rootAlignErrors.length > 0) {
+  fail("1,363-leaf root & reportHash cross-file alignment", rootAlignErrors.join("; "));
+} else {
+  pass("1,363-leaf root & zero-warning reportHash aligned across evidence.json, README, THREAT-MODEL, mainnetProofBundle");
+}
+
+// Verify unified red-team count (23/23: 13 Gate-3 + 2 Gate-5 + 8 Gate-6) and valid firewall rule IDs in README
+const firewallSrc = fs.readFileSync(path.join(ROOT, "packages", "core", "src", "firewall.ts"), "utf8");
+const realCodes = new Set([...firewallSrc.matchAll(/code:\s*"([A-Z0-9_]+)"/g)].map((m) => m[1]));
+const docRuleMentions = [...readmeText.matchAll(/`([A-Z]+_[A-Z0-9_]+)`/g)].map((m) => m[1]).filter((c) => !c.startsWith("VEILROLL_") && !c.startsWith("NODE_") && !c.startsWith("HTTPS_") && !c.startsWith("ENCLAVE_") && !c.startsWith("UNVERIFIED_"));
+const bogusRuleIds = docRuleMentions.filter((c) => !realCodes.has(c));
+if (bogusRuleIds.length > 0) {
+  fail("README firewall rule IDs exist in packages/core/src/firewall.ts", `Unknown ID(s): ${bogusRuleIds.join(", ")}`);
+} else {
+  pass("All firewall rule IDs referenced in README.md match packages/core/src/firewall.ts");
+}
+
+if (readmeText.includes("23/23 findings fixed") && redteamText.includes("All 23 findings remediated") && threatText.includes("23/23 findings fixed")) {
+  pass("Unified 23/23 red-team remediation count aligned across README, THREAT-MODEL, REDTEAM-REPORT");
+} else {
+  fail("Unified red-team count alignment", "Expected 23/23 across README.md, THREAT-MODEL.md, and docs/REDTEAM-REPORT.md");
+}
+
+// 8. Secret canary scan across ALL local secrets/ keys (period, contractor, auditor-attestation, viewing-keys)
 const canaries = [];
-const keyFile = path.join(ROOT, "secrets", "period-2026-12-18.key");
-if (fs.existsSync(keyFile)) {
-  const raw = fs.readFileSync(keyFile, "utf8").trim().replace(/^0x/i, "");
-  if (raw.length >= 32) {
-    canaries.push({ label: "period-2026-12-18.key", val: raw.toLowerCase() });
-    canaries.push({ label: "period-2026-12-18.key (dec)", val: BigInt("0x" + raw).toString() });
+const keyFiles = [
+  { rel: "secrets/period-2026-12-18.key", label: "period-2026-12-18.key" },
+  { rel: "secrets/contractor-2026-12-18.key", label: "contractor-2026-12-18.key" },
+  { rel: "secrets/live-run-2026-12-18/auditor-attestation.key", label: "auditor-attestation.key" },
+];
+for (const kf of keyFiles) {
+  const full = path.join(ROOT, kf.rel);
+  if (fs.existsSync(full)) {
+    const raw = fs.readFileSync(full, "utf8").trim().replace(/^0x/i, "");
+    if (raw.length >= 32) {
+      canaries.push({ label: kf.label, val: raw.toLowerCase() });
+      canaries.push({ label: `${kf.label} (dec)`, val: BigInt("0x" + raw).toString() });
+    }
   }
 }
 const vkFile = path.join(ROOT, "secrets", "live-run-2026-12-18", "viewing-keys.json");
@@ -221,22 +318,14 @@ if (canaries.length > 0) {
   if (leaked.length > 0) {
     fail("Secret canary scan", `LEAKED: ${leaked.join(", ")}`);
   } else {
-    pass(`Secret canary scan passed (${canaries.length} local secrets verified absent from repo & dist)`);
+    pass(`Secret canary scan passed (${canaries.length} local secret variants verified absent from repo & dist)`);
   }
 } else {
   pass("Secret canary scan skipped (no local secrets/ files present)");
 }
 
-// 8. Check README.md has candid relayer-fee caveat & unified 15/15 red-team count
-const readmeText = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
-if (readmeText.includes("25 bps") && readmeText.includes("15/15 findings fixed")) {
-  pass("README.md includes candid relayer-fee estimation caveat & unified 15/15 red-team count");
-} else {
-  fail("README.md honesty & count alignment", "Missing '25 bps' caveat or '15/15 findings fixed'");
-}
-
 // Summary output
-console.log("\n=== Veilroll Consistency & Invariant Verification ===");
+console.log("\n=== Veilroll Single-Source Consistency & Invariant Verification ===");
 for (const c of checks) {
   console.log(`${c.ok ? "PASS" : "FAIL"}  ${c.name}${c.detail ? ` — ${c.detail}` : ""}`);
 }

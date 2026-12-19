@@ -21,13 +21,14 @@ Model Context Protocol (`stdio`) server exposing Veilroll's purely offline verif
 
 ## Claude Desktop / MCP Client Config Example
 
+*(Uses `npx -y tsx` with an absolute path — no non-standard `cwd` field required.)*
+
 ```json
 {
   "mcpServers": {
     "veilroll-offline": {
-      "command": "npm",
-      "args": ["run", "start", "-w", "packages/mcp", "--silent"],
-      "cwd": "/path/to/veilroll"
+      "command": "npx",
+      "args": ["-y", "tsx", "/absolute/path/to/veilroll/packages/mcp/src/cli.ts"]
     }
   }
 }

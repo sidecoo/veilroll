@@ -45,8 +45,22 @@
     "kind": "proof",
     "chain": "bsc",
     "ref": "apps/web/src/data/mainnetProofBundle.ts",
-    "what": "Zero-secret AuditBundleV2 (bundleSha256 0aeb97860b549c7eb4c64fd0309bceee8e7a48082171d3e4e9adefc39912b910) embedding raw BSC mainnet receipts for all 4 live payroll txs plus real offline EIP-191 signed contractor Proof-of-Payment slip for L001 (0xad37a594...ce3d) and v2 2^8 padded slip demo",
-    "at": "2026-12-19T09:20:00Z"
+    "what": "Zero-secret AuditBundleV2 (bundleSha256 0aeb97860b549c7eb4c64fd0309bceee8e7a48082171d3e4e9adefc39912b910) embedding raw BSC mainnet receipts for all 4 live payroll txs, self-attested via committed packages/audit/scripts/sign-bundle.ts (team key 0xebeF1DEF8Bb898f4Ea9bD071Be3a6431b67Aa1c4), plus real offline EIP-191 signed contractor Proof-of-Payment v1 & v2 (2^8 padded) slips for L001 (0xad37a594...ce3d) signed by real retired payer 0x46110Ab71FB615A2a618fFA78e3CA0A105bc5Fd8",
+    "at": "2026-12-19T11:26:00Z"
+  },
+  {
+    "kind": "proof",
+    "chain": "bsc",
+    "ref": "packages/audit/scripts/sign-bundle.ts",
+    "what": "Committed reproducible offline EIP-191 auditor attestation signer (separation of privilege from zero-private-key audit-live.ts) used to sign AuditBundleV2 over bundleSha256, reportHash, and blockHashes",
+    "at": "2026-12-19T11:26:00Z"
+  },
+  {
+    "kind": "proof",
+    "chain": "bsc",
+    "ref": "scripts/analyze-shallow-pool.mjs",
+    "what": "Reproducible empirical BSC mainnet Hinkal shallow-pool linkability script over hinkal-logs-400k-blocks.jsonl (44 txs: 12 deposits, 32 spends; 15m/1h/6h/24h candidate deposit distributions including 16/32 zero-candidate spends in 15m window)",
+    "at": "2026-12-19T11:30:00Z"
   },
   {
     "kind": "proof",
@@ -73,43 +87,43 @@
     "kind": "test",
     "chain": "bsc",
     "ref": "packages/core/test/core.test.ts",
-    "what": "@veilroll/core Vitest suite: 9/9 tests passing (zero-Hinkal pure-JS SHA-256 & 64-hex padding, BN254 Poseidon4, v1 + v2 2^8 padded payslips, 3-tier AuditBundleV2 verifier, data-backed BSC shallow-pool Privacy Firewall, lossless exact-wei Accounting CSV & formula-injection defense)",
-    "at": "2026-12-19T10:15:00Z"
+    "what": "@veilroll/core Vitest suite: 10/10 tests passing (zero-Hinkal pure-JS SHA-256 & 64-hex padding, BN254 Poseidon4, v1 + v2 2^8 padded payslips enforcing paddedDepth>=8, 3-tier AuditBundleV2 verifier with chainId/DoS/attestation/employer-binding invariants, data-backed BSC shallow-pool Privacy Firewall, lossless exact-wei Accounting CSV & formula-injection defense)",
+    "at": "2026-12-19T11:30:00Z"
   },
   {
     "kind": "test",
     "chain": "bsc",
     "ref": "packages/audit/test/reconcile.test.ts",
-    "what": "@veilroll/audit Vitest suite: 174/174 tests passing across 11 files (reconciliation, deposit-siphon/relayer-fee/period-replay/BN254/G5-01 stealthAddress-ownership red-team regressions, SDK-vs-core Poseidon4 parity, zero-Hinkal-call & zero-private-key + secret-redaction isolation across src/ and scripts/audit-live.ts, RFC 4180 CSV + fast-check properties, Merkle root parity, real BSC tx parsing)",
-    "at": "2026-12-19T10:15:00Z"
+    "what": "@veilroll/audit Vitest suite: 174/174 tests passing across 11 files (reconciliation, deposit-siphon/relayer-fee/period-replay/BN254/G5-01 stealthAddress-ownership red-team regressions, SDK-vs-core Poseidon4 parity, zero-Hinkal-call & behavioral CLI canary redaction isolation across src/ and scripts/audit-live.ts, RFC 4180 CSV + fast-check properties, Merkle root parity, real BSC tx parsing)",
+    "at": "2026-12-19T11:30:00Z"
   },
   {
     "kind": "test",
     "chain": "bsc",
     "ref": "packages/runner/test/runner.test.ts",
     "what": "@veilroll/runner Vitest suite: 39/39 tests passing across 3 files (exclusive O_CREAT|O_EXCL lockfile, verified-tx crash recovery, dual-armed gate, cumulative totalMax & 6-UTXO caps, shallow-pool Privacy Firewall plan advisories, fsync schema-validated journal, dual-RPC chainId/receipt checks)",
-    "at": "2026-12-19T10:15:00Z"
+    "at": "2026-12-19T11:30:00Z"
   },
   {
     "kind": "test",
     "chain": "bsc",
     "ref": "packages/mcp/test/mcp.test.ts",
-    "what": "@veilroll/mcp Vitest suite: 4/4 tests passing (3 zero-secret content-only offline MCP tools, untrusted_text prompt-injection quarantine, esbuild dependency-graph isolation proving zero Hinkal/audit/fs imports, runtime network-block test)",
-    "at": "2026-12-19T10:15:00Z"
+    "what": "@veilroll/mcp Vitest suite: 5/5 tests passing (3 zero-secret content-only offline MCP tools, strict untrusted_text prompt-injection quarantine incl. cliWarnings/schema/disclosure, esbuild dependency-graph isolation proving zero Hinkal/audit/fs imports, runtime network-block test)",
+    "at": "2026-12-19T11:30:00Z"
   },
   {
     "kind": "test",
     "chain": "bsc",
     "ref": "apps/web/src/__tests__/app.test.tsx",
-    "what": "@veilroll/web Vitest suite: 17/17 tests passing (3-tier live BSC mainnet bundle verification, real L001 contractor Proof-of-Payment slip + v2 padded slip, all 5 cheat injections returning FAIL, self-red-flagging Privacy Firewall, 1,363-leaf 64-hex Merkle root alignment, zero duplicate crypto / zero external requests)",
-    "at": "2026-12-19T10:15:00Z"
+    "what": "@veilroll/web Vitest suite: 17/17 tests passing (single @veilroll/core engine with zero duplicate reconcileOffline, 3-tier live BSC mainnet bundle + 5 real-mainnet tamper attacks, real L001 v1 & v2 contractor slips with Expected Employer binding, self-red-flagging Privacy Firewall, 1,363-leaf 64-hex Merkle root alignment, zero duplicate crypto / zero external requests)",
+    "at": "2026-12-19T11:30:00Z"
   },
   {
     "kind": "audit",
     "chain": "bsc",
     "ref": "docs/REDTEAM-REPORT.md",
-    "what": "Internal blind red-team security audit and remediation report covering all 13 Gate-3 findings (0 Critical, 5 High, 6 Medium, 2 Low) plus Gate-5 findings G5-01 (stealthAddress ownership verification) and G5-02 (zero-private-key audit-live.ts CLI & candid mainnet proof disclosure) with PoC and variant regression tests",
-    "at": "2026-12-18T18:31:00Z"
+    "what": "Internal blind red-team & Gate-6 v2 security audit and remediation report covering all 23 remediated findings (13 Gate-3 + 2 Gate-5 G5-01/G5-02 + 8 Gate-6 v2 independent audit fixes) with PoC and variant regression tests",
+    "at": "2026-12-19T11:30:00Z"
   },
   {
     "kind": "audit",

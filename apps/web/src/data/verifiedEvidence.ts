@@ -165,13 +165,13 @@ export const MAINNET_DRY_RUN_PROOF = {
 } as const;
 
 export const CORE_TEST_SUMMARY = {
-  coreTests: 9,
+  coreTests: 10,
   coreFiles: 1,
   auditTests: 174,
   auditFiles: 11,
   runnerTests: 39,
   runnerFiles: 3,
-  mcpTests: 4,
+  mcpTests: 5,
   mcpFiles: 1,
-  backendTotal: 226,
+  backendTotal: 228,
 } as const;

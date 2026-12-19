@@ -16,9 +16,12 @@ function shortHex(h: string, head = 12, tail = 8): string {
   return `${h.slice(0, head)}…${h.slice(-tail)}`;
 }
 
+const MAINNET_PAYER_2026_12_18 = "0x46110Ab71FB615A2a618fFA78e3CA0A105bc5Fd8";
+
 export function ContractorProofPage() {
   const [preset, setPreset] = useState<SlipPreset>("mainnet_v1");
   const [tamper, setTamper] = useState<SlipTamper>("none");
+  const [expectedEmployer, setExpectedEmployer] = useState(MAINNET_PAYER_2026_12_18);
   const [thresholdUsdt, setThresholdUsdt] = useState("0.50");
   const [customJson, setCustomJson] = useState("");
   const [customErr, setCustomErr] = useState<string | null>(null);
@@ -61,8 +64,12 @@ export function ContractorProofPage() {
 
   const verification = useMemo(() => {
     if (!activeSlip) return null;
-    return verifyPaymentProof(activeSlip, { minThresholdWei: thresholdWei });
-  }, [activeSlip, thresholdWei]);
+    const trimmedExpected = expectedEmployer.trim();
+    return verifyPaymentProof(activeSlip, {
+      expectedPayerAddress: trimmedExpected.length > 0 ? trimmedExpected : undefined,
+      minThresholdWei: thresholdWei,
+    });
+  }, [activeSlip, expectedEmployer, thresholdWei]);
 
   return (
     <div className="panel-inner">
@@ -163,6 +170,32 @@ export function ContractorProofPage() {
 
         <div className="form-grid" style={{ marginBlockStart: "1rem" }}>
           <div className="field">
+            <label htmlFor="expected-employer">Expected Employer Single-Period Address (Recommended)</label>
+            <span className="field-hint">
+              On-chain receipt proves payment to stealth address; bind an expected employer address to verify WHO signed the slip.
+            </span>
+            <input
+              id="expected-employer"
+              type="text"
+              className="mono"
+              placeholder="0x46110Ab71FB615A2a618fFA78e3CA0A105bc5Fd8"
+              value={expectedEmployer}
+              onChange={(e) => setExpectedEmployer(e.target.value)}
+            />
+            <div className="control-bar" style={{ marginBlockStart: "0.35rem" }}>
+              <button
+                type="button"
+                className="btn btn-subtle"
+                onClick={() => setExpectedEmployer(MAINNET_PAYER_2026_12_18)}
+              >
+                Bind 2026-12-18 Mainnet Payer
+              </button>
+              <button type="button" className="btn btn-subtle" onClick={() => setExpectedEmployer("")}>
+                Clear (Unbound Mode)
+              </button>
+            </div>
+          </div>
+          <div className="field">
             <label htmlFor="income-threshold">Third-Party Income Threshold Check (USDT)</label>
             <span className="field-hint">Verify &quot;income ≥ X&quot; locally without revealing colleagues or total payroll</span>
             <input
@@ -187,10 +220,27 @@ export function ContractorProofPage() {
                 Schema <span className="mono">{verification.schema}</span> · Payee <strong>{verification.payee}</strong>
               </p>
             </div>
-            <span className={`stamp ${verification.ok ? "stamp-pass" : "stamp-fail"}`} data-testid="slip-verdict">
-              {verification.ok ? "VERIFIED ON-CHAIN PRIVATE PAYMENT" : "PROOF FAILED"}
+            <span
+              className={`stamp ${
+                !verification.ok ? "stamp-fail" : verification.payerBindingChecked ? "stamp-pass" : "stamp-warn"
+              }`}
+              data-testid="slip-verdict"
+            >
+              {!verification.ok
+                ? "PROOF FAILED"
+                : verification.payerBindingChecked
+                  ? "VERIFIED ON-CHAIN PRIVATE PAYMENT (EMPLOYER BOUND)"
+                  : "PAYMENT VERIFIED · EMPLOYER IDENTITY UNCHECKED"}
             </span>
           </div>
+
+          {verification.ok && !verification.payerBindingChecked && (
+            <div className="notice notice-warn" style={{ marginBlockEnd: "0.9rem" }} data-testid="employer-unchecked-warning">
+              <strong>Employer Identity Unchecked:</strong> On-chain Poseidon4 confirms a private transfer paid this stealth
+              address, but <em>any</em> key can self-sign a slip unless you enter the employer&apos;s known EVM address in the
+              &quot;Expected Employer&quot; field above.
+            </div>
+          )}
 
           <div className="metric-grid">
             <div className="metric-box">

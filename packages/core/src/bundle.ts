@@ -3,10 +3,12 @@ import { parsePrivateAddress, recomputeCommitmentPoseidon } from "./commitment.j
 import {
   buildTree,
   buildSlipMessage,
+  leafHash,
   parseManifestCsv,
   recoverSigner,
   verifyAuditEnvelope,
   verifyAuditorAttestation,
+  verifyProof,
   verifySlip,
   verifySlipV2,
   type AuditFields,
@@ -125,6 +127,9 @@ export interface BundleAnchor {
   timestampUtc: string;
   bscScanTxUrl: string;
   bscScanBlockUrl: string;
+  /** Values parsed from the self-reported receipt to cross-check directly on BscScan. */
+  observedCommitments: string[];
+  observedPublicTransfers: { to: string; amountWei: string }[];
 }
 
 export interface BundleVerificationResult {
@@ -160,6 +165,7 @@ export interface BundleVerificationResult {
     auditorAddress: string | null;
     rootCheckOk: boolean | null;
     rootCheckBlock: number | null;
+    cliReportPresent: boolean;
     cliWarnings: string[];
     unverifiableWithoutViewingKey: string[];
     problems: string[];
@@ -167,6 +173,7 @@ export interface BundleVerificationResult {
 }
 
 const MAX_RPC_RECORDS = 500;
+const MAX_POSEIDON_OPS = 20_000;
 const HEX_HASH_RE = /^0x[0-9a-fA-F]{64}$/;
 const DEC_BIG_RE = /^\d+$/;
 
@@ -174,8 +181,8 @@ function parseDecimalBigMap(raw: Record<string, string>, label: string): Record<
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error(`${label} must be an object`);
   const out: Record<string, bigint> = {};
   for (const [k, v] of Object.entries(raw)) {
-    if (!isAddress(k)) throw new Error(`${label} contains invalid address "${k}"`);
-    if (typeof v !== "string" || !DEC_BIG_RE.test(v)) throw new Error(`${label}[${k}] must be a decimal integer string`);
+    if (!isAddress(k)) throw new Error(`${label} contains an invalid EVM address`);
+    if (typeof v !== "string" || !DEC_BIG_RE.test(v)) throw new Error(`${label} values must be decimal integer strings`);
     out[k] = BigInt(v);
   }
   return out;
@@ -200,7 +207,7 @@ export function parseAuditBundleJson(rawText: string): AuditBundleV2 {
   const raw = parseSafeJson(rawText, 2 * 1024 * 1024);
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("audit bundle must be a JSON object");
   const o = raw as Record<string, unknown>;
-  if (o.schema !== AUDIT_BUNDLE_SCHEMA) throw new Error(`unsupported schema "${String(o.schema)}" (expected ${AUDIT_BUNDLE_SCHEMA})`);
+  if (o.schema !== AUDIT_BUNDLE_SCHEMA) throw new Error(`unsupported audit bundle schema (expected ${AUDIT_BUNDLE_SCHEMA})`);
   if (typeof o.chainId !== "number" || !Number.isInteger(o.chainId) || o.chainId <= 0) throw new Error("invalid chainId");
   if (typeof o.hinkalContract !== "string" || !isAddress(o.hinkalContract)) throw new Error("invalid hinkalContract");
   if (typeof o.manifestCsv !== "string" || o.manifestCsv.length === 0) throw new Error("manifestCsv is required");
@@ -208,13 +215,17 @@ export function parseAuditBundleJson(rawText: string): AuditBundleV2 {
     throw new Error("tokenDecimals map is required");
   }
   for (const [addr, dec] of Object.entries(o.tokenDecimals as Record<string, unknown>)) {
-    if (!isAddress(addr)) throw new Error(`invalid tokenDecimals address "${addr}"`);
+    if (!isAddress(addr)) throw new Error("tokenDecimals contains an invalid EVM address");
     if (typeof dec !== "number" || !Number.isInteger(dec) || dec < 0 || dec > 36) {
-      throw new Error(`invalid decimals for ${addr}`);
+      throw new Error("tokenDecimals contains invalid decimals");
     }
   }
   if (!o.auditEnvelope || typeof o.auditEnvelope !== "object" || Array.isArray(o.auditEnvelope)) {
     throw new Error("auditEnvelope is required");
+  }
+  const envObj = o.auditEnvelope as Record<string, unknown>;
+  if (!envObj.fields || typeof envObj.fields !== "object" || Array.isArray(envObj.fields) || typeof envObj.signature !== "string") {
+    throw new Error("auditEnvelope must include fields object and signature string");
   }
   if (!Array.isArray(o.rpcRecords)) throw new Error("rpcRecords array is required");
   if (o.rpcRecords.length > MAX_RPC_RECORDS) throw new Error(`rpcRecords exceeds cap (${MAX_RPC_RECORDS})`);
@@ -222,6 +233,28 @@ export function parseAuditBundleJson(rawText: string): AuditBundleV2 {
     const rec = o.rpcRecords[i] as Record<string, unknown>;
     if (!rec || typeof rec !== "object" || !rec.tx || !rec.receipt || !rec.blockHeader) {
       throw new Error(`rpcRecords[${i}] must contain raw tx, receipt, and blockHeader`);
+    }
+  }
+  if (o.cliReport !== undefined) {
+    if (!o.cliReport || typeof o.cliReport !== "object" || Array.isArray(o.cliReport)) {
+      throw new Error("cliReport must be an object when present");
+    }
+    const cr = o.cliReport as Record<string, unknown>;
+    if (typeof cr.reportHash !== "string" || !Array.isArray(cr.warnings)) {
+      throw new Error("cliReport must contain reportHash string and warnings array");
+    }
+  }
+  if (o.auditorAttestation !== undefined) {
+    if (!o.auditorAttestation || typeof o.auditorAttestation !== "object" || Array.isArray(o.auditorAttestation)) {
+      throw new Error("auditorAttestation must be an object when present");
+    }
+    const aa = o.auditorAttestation as Record<string, unknown>;
+    if (!aa.fields || typeof aa.fields !== "object" || Array.isArray(aa.fields) || typeof aa.signature !== "string") {
+      throw new Error("auditorAttestation must contain fields object and signature string");
+    }
+    const af = aa.fields as Record<string, unknown>;
+    if (!Array.isArray(af.blockHashes) || typeof af.auditorAddress !== "string" || typeof af.bundleSha256 !== "string") {
+      throw new Error("auditorAttestation.fields is missing required properties");
     }
   }
   return o as unknown as AuditBundleV2;
@@ -271,6 +304,14 @@ export function verifyAuditBundle(
       envelopeOk = check.ok;
       envelopeSigner = check.signer;
       if (!check.ok) t1Problems.push(...check.problems.map((p) => `envelope: ${p}`));
+      if (fields.chainId !== bundle.chainId) {
+        envelopeOk = false;
+        t1Problems.push(`envelope chainId (${fields.chainId}) does not match bundle chainId (${bundle.chainId})`);
+      }
+      if (!sameAddr(fields.hinkalContract, hinkal)) {
+        envelopeOk = false;
+        t1Problems.push("envelope hinkalContract does not match bundle hinkalContract");
+      }
     }
   } catch (e) {
     t1Problems.push(`envelope parse error: ${(e as Error).message}`);
@@ -284,19 +325,35 @@ export function verifyAuditBundle(
 
   for (let i = 0; i < bundle.rpcRecords.length; i++) {
     const rec = bundle.rpcRecords[i]!;
-    const parsed = parseHinkalTx(rec.tx, rec.receipt, hinkal);
+    let parsed: ParsedHinkalTx;
+    try {
+      parsed = parseHinkalTx(rec.tx, rec.receipt, hinkal);
+    } catch {
+      t1Problems.push(`rpcRecords[${i}]: malformed raw tx or receipt`);
+      continue;
+    }
     if (seenTx.has(parsed.txHash)) {
       t1Problems.push(`duplicate txHash in rpcRecords: ${parsed.txHash}`);
       continue;
     }
     seenTx.add(parsed.txHash);
 
-    // Cross-check receipt vs blockHeader
-    const headerNum = Number(BigInt(rec.blockHeader.number));
+    // Cross-check receipt vs blockHeader (guard against malformed header hex/numbers)
+    let headerNum = -1;
+    let tsSec = 0;
+    try {
+      headerNum = Number(BigInt(rec.blockHeader.number));
+      tsSec = Number(BigInt(rec.blockHeader.timestamp));
+      if (!Number.isSafeInteger(headerNum) || headerNum < 0) throw new Error("bad block number");
+      if (!Number.isSafeInteger(tsSec) || tsSec < 0) throw new Error("bad timestamp");
+    } catch {
+      t2Problems.push(`tx ${parsed.txHash}: malformed blockHeader.number or blockHeader.timestamp`);
+      continue;
+    }
     if (parsed.blockNumber !== undefined && parsed.blockNumber !== headerNum) {
       t2Problems.push(`tx ${parsed.txHash}: receipt blockNumber (${parsed.blockNumber}) != blockHeader.number (${headerNum})`);
     }
-    if (!HEX_HASH_RE.test(rec.blockHeader.hash)) {
+    if (typeof rec.blockHeader.hash !== "string" || !HEX_HASH_RE.test(rec.blockHeader.hash)) {
       t2Problems.push(`tx ${parsed.txHash}: malformed blockHeader.hash`);
     } else {
       blockHashes.push(rec.blockHeader.hash.toLowerCase());
@@ -304,7 +361,7 @@ export function verifyAuditBundle(
         t2Problems.push(`tx ${parsed.txHash}: receipt blockHash != blockHeader.hash`);
       }
     }
-    if (!HEX_HASH_RE.test(rec.blockHeader.receiptsRoot)) {
+    if (typeof rec.blockHeader.receiptsRoot !== "string" || !HEX_HASH_RE.test(rec.blockHeader.receiptsRoot)) {
       t2Problems.push(`tx ${parsed.txHash}: malformed blockHeader.receiptsRoot`);
     }
     if (!parsed.success) t1Problems.push(`tx ${parsed.txHash}: receipt status is not success`);
@@ -312,15 +369,16 @@ export function verifyAuditBundle(
     for (const prob of parsed.problems) t1Problems.push(`tx ${parsed.txHash}: ${prob}`);
 
     parsedList.push({ parsed, header: rec.blockHeader });
-    const tsSec = Number(BigInt(rec.blockHeader.timestamp));
     anchors.push({
       txHash: parsed.txHash,
       blockNumber: headerNum,
-      blockHash: rec.blockHeader.hash.toLowerCase(),
-      receiptsRoot: rec.blockHeader.receiptsRoot.toLowerCase(),
+      blockHash: typeof rec.blockHeader.hash === "string" ? rec.blockHeader.hash.toLowerCase() : "",
+      receiptsRoot: typeof rec.blockHeader.receiptsRoot === "string" ? rec.blockHeader.receiptsRoot.toLowerCase() : "",
       timestampUtc: new Date(tsSec * 1000).toISOString(),
       bscScanTxUrl: `https://bscscan.com/tx/${parsed.txHash}`,
       bscScanBlockUrl: `https://bscscan.com/block/${headerNum}`,
+      observedCommitments: parsed.newCommitments.map((nc) => hex64(nc.commitment)),
+      observedPublicTransfers: parsed.payouts.map((p) => ({ to: p.to, amountWei: p.amount.toString() })),
     });
   }
 
@@ -339,6 +397,24 @@ export function verifyAuditBundle(
   const spendTxs = parsedList
     .map((x) => x.parsed)
     .filter((p) => p.nullified.length > 0 && p.circom !== undefined);
+
+  // Pre-index spend commitments and enforce Poseidon4 computation cap (DoS defense)
+  const spendIndex = spendTxs.map((tx) => {
+    const receiptByCommitment = new Map<bigint, typeof tx.newCommitments>();
+    for (const nc of tx.newCommitments) {
+      const list = receiptByCommitment.get(nc.commitment) ?? [];
+      list.push(nc);
+      receiptByCommitment.set(nc.commitment, list);
+    }
+    const calldataByCommitment = new Map<bigint, NonNullable<typeof tx.circom>["outputs"][number]>();
+    for (const out of tx.circom!.outputs) {
+      if (out.emitted && !calldataByCommitment.has(out.commitment)) {
+        calldataByCommitment.set(out.commitment, out);
+      }
+    }
+    return { tx, receiptByCommitment, calldataByCommitment };
+  });
+  let privateLineOpsCount = 0;
 
   // Track which emitted commitment in each spend tx has already been matched
   const usedCommitmentKey = new Set<string>();
@@ -405,22 +481,41 @@ export function verifyAuditBundle(
     }
 
     // Private line: recompute BN254 Poseidon4 and match directly against raw receipt NewCommitment log + calldata output
+    if (privateLineOpsCount >= MAX_POSEIDON_OPS) {
+      const reason = `POSEIDON_OP_CAP_EXCEEDED: bundle exceeds max ${MAX_POSEIDON_OPS} private-line × spend checks`;
+      t1Problems.push(`line ${line.seq}: ${reason}`);
+      lineResults.push({
+        seq: line.seq,
+        lineId: line.lineId,
+        payee: line.payee,
+        method: line.method,
+        token: line.token,
+        amount: line.amount,
+        verifiedInRawReceipt: false,
+        reasons: [reason],
+      });
+      continue;
+    }
     const parsedAddr = parsePrivateAddress(line.address);
     let matched: BundleLineVerification | undefined;
-    for (const sp of spendTxs) {
-      const ts = sp.circom!.timeStamp;
+    for (const sp of spendIndex) {
+      privateLineOpsCount++;
+      if (privateLineOpsCount > MAX_POSEIDON_OPS) {
+        t1Problems.push(`POSEIDON_OP_CAP_EXCEEDED: aborted at ${MAX_POSEIDON_OPS} checks to prevent DoS`);
+        break;
+      }
+      const ts = sp.tx.circom!.timeStamp;
       const recomputed = recomputeCommitmentPoseidon({
         amount: line.amount,
         token: line.token,
         recipientPrivateAddress: line.address,
         timeStamp: ts,
       });
-      const receiptHit = sp.newCommitments.find(
-        (nc) => nc.commitment === recomputed && !usedCommitmentKey.has(`${sp.txHash}:${nc.logIndex}`),
-      );
-      const calldataHit = sp.circom!.outputs.find((o) => o.emitted && o.commitment === recomputed);
+      const receiptCandidates = sp.receiptByCommitment.get(recomputed);
+      const receiptHit = receiptCandidates?.find((nc) => !usedCommitmentKey.has(`${sp.tx.txHash}:${nc.logIndex}`));
+      const calldataHit = sp.calldataByCommitment.get(recomputed);
       if (receiptHit && calldataHit) {
-        usedCommitmentKey.add(`${sp.txHash}:${receiptHit.logIndex}`);
+        usedCommitmentKey.add(`${sp.tx.txHash}:${receiptHit.logIndex}`);
         matched = {
           seq: line.seq,
           lineId: line.lineId,
@@ -430,8 +525,8 @@ export function verifyAuditBundle(
           amount: line.amount,
           verifiedInRawReceipt: true,
           reasons: [],
-          txHash: sp.txHash,
-          blockNumber: sp.blockNumber,
+          txHash: sp.tx.txHash,
+          blockNumber: sp.tx.blockNumber,
           logIndex: receiptHit.logIndex,
           poseidonCheck: {
             receiptCommitment: hex64(receiptHit.commitment),
@@ -526,8 +621,11 @@ export function verifyAuditBundle(
     note: "No CLI reconciliation report attached to this bundle.",
   };
   let cliWarnings: string[] = [];
-  if (bundle.cliReport) {
-    cliWarnings = Array.isArray(bundle.cliReport.warnings) ? [...bundle.cliReport.warnings] : [];
+  if (bundle.cliReport && typeof bundle.cliReport === "object") {
+    cliWarnings = Array.isArray(bundle.cliReport.warnings)
+      ? bundle.cliReport.warnings.map((w) => String(w))
+      : [];
+    const declaredHashRaw = typeof bundle.cliReport.reportHash === "string" ? bundle.cliReport.reportHash : "";
     const body = {
       status: bundle.cliReport.status,
       reasons: bundle.cliReport.reasons,
@@ -539,12 +637,12 @@ export function verifyAuditBundle(
       coverage: bundle.cliReport.coverage,
     };
     const recomputedHash = sha256Hex(canonicalJson(body));
-    const matched = recomputedHash === bundle.cliReport.reportHash.toLowerCase();
-    if (!matched) t1Problems.push(`CLI reportHash tamper mismatch: declared ${bundle.cliReport.reportHash} != recomputed ${recomputedHash}`);
+    const matched = HEX_HASH_RE.test(`0x${declaredHashRaw.replace(/^0x/i, "")}`) && recomputedHash === declaredHashRaw.toLowerCase();
+    if (!matched) t1Problems.push("CLI reportHash tamper mismatch: body hash does not match declared reportHash");
     cliReportHashIntegrity = {
       present: true,
       matched,
-      declaredHash: bundle.cliReport.reportHash.toLowerCase(),
+      declaredHash: declaredHashRaw.toLowerCase(),
       recomputedHash,
       note: matched
         ? "Report integrity verified (canonical SHA-256 matches declared reportHash). Note: this proves the CLI report was not altered; full viewing-key re-audit requires running the offline CLI."
@@ -558,26 +656,42 @@ export function verifyAuditBundle(
   let rootCheckOk: boolean | null = null;
   let rootCheckBlock: number | null = null;
 
-  if (bundle.auditorAttestation) {
-    const att = verifyAuditorAttestation({
-      fields: bundle.auditorAttestation.fields,
-      signature: bundle.auditorAttestation.signature,
-      expectedBundleSha256: bundleSha256,
-      expectedReportHash: bundle.cliReport?.reportHash,
-    });
-    auditorAddress = att.signer;
-    rootCheckOk = bundle.auditorAttestation.fields.rootCheckOk;
-    rootCheckBlock = bundle.auditorAttestation.fields.rootCheckBlock;
-    // Also cross-check that every block hash in rpcRecords is covered by the attestation
-    const attBlocks = new Set(bundle.auditorAttestation.fields.blockHashes.map((h) => h.toLowerCase()));
-    for (const bh of blockHashes) {
-      if (!attBlocks.has(bh)) att.problems.push(`block hash ${bh} is not covered by auditor attestation`);
-    }
-    if (att.ok && att.problems.length === 0) {
-      tier3Status = "ATTESTED_BY_CLI_AUDITOR";
-    } else {
+  if (bundle.auditorAttestation && typeof bundle.auditorAttestation === "object") {
+    try {
+      const att = verifyAuditorAttestation({
+        fields: bundle.auditorAttestation.fields,
+        signature: bundle.auditorAttestation.signature,
+        expectedBundleSha256: bundleSha256,
+        expectedReportHash: bundle.cliReport?.reportHash,
+      });
+      auditorAddress = att.signer;
+      // Also cross-check that every block hash in rpcRecords is covered by the attestation
+      const attBlocks = new Set(
+        (Array.isArray(bundle.auditorAttestation.fields.blockHashes) ? bundle.auditorAttestation.fields.blockHashes : []).map((h) =>
+          String(h).toLowerCase(),
+        ),
+      );
+      for (const bh of blockHashes) {
+        if (!attBlocks.has(bh)) att.problems.push(`block hash ${bh} is not covered by auditor attestation`);
+      }
+      if (att.ok && att.problems.length === 0) {
+        tier3Status = "ATTESTED_BY_CLI_AUDITOR";
+        rootCheckOk = Boolean(bundle.auditorAttestation.fields.rootCheckOk);
+        rootCheckBlock =
+          typeof bundle.auditorAttestation.fields.rootCheckBlock === "number"
+            ? bundle.auditorAttestation.fields.rootCheckBlock
+            : null;
+      } else {
+        tier3Status = "ATTESTATION_INVALID";
+        rootCheckOk = null;
+        rootCheckBlock = null;
+        t3Problems.push(...att.problems);
+      }
+    } catch {
       tier3Status = "ATTESTATION_INVALID";
-      t3Problems.push(...att.problems);
+      rootCheckOk = null;
+      rootCheckBlock = null;
+      t3Problems.push("auditorAttestation is malformed");
     }
   }
 
@@ -586,7 +700,12 @@ export function verifyAuditBundle(
     schemaValid: true,
     sourceLabel,
     tier1BrowserCrypto: {
-      ok: t1Problems.length === 0 && envelopeOk && lineResults.length > 0 && lineResults.every((l) => l.verifiedInRawReceipt),
+      ok:
+        t1Problems.length === 0 &&
+        t2Problems.length === 0 &&
+        envelopeOk &&
+        lineResults.length > 0 &&
+        lineResults.every((l) => l.verifiedInRawReceipt),
       envelopeOk,
       envelopeSigner,
       manifestRoot,
@@ -605,10 +724,11 @@ export function verifyAuditBundle(
       auditorAddress,
       rootCheckOk,
       rootCheckBlock,
+      cliReportPresent: Boolean(bundle.cliReport),
       cliWarnings,
       unverifiableWithoutViewingKey: [
         "Closing shielded dust note balance (requires nullifyingKey to decrypt own change UTXO)",
-        "Absence of hidden unlisted private-to-private outflows outside these 4 transactions",
+        "Absence of hidden unlisted private-to-private outflows outside these transactions",
         "Own-output stealthAddress ownership check (G5-01: requires nullifyingKey + spendingPublicKey)",
         "Dual-RPC event log completeness across the entire block range",
       ],
@@ -669,6 +789,9 @@ export interface PaymentProofVerification {
   slipSignatureOk: boolean;
   merkleProofOk: boolean;
   onChainPaymentOk: boolean;
+  /** True ONLY when caller supplied expectedPayerAddress AND it matched the signed payerAddress. */
+  payerBindingChecked: boolean;
+  expectedPayerAddressProvided: boolean;
   payerSigner: string | null;
   lineId: string;
   payee: string;
@@ -698,13 +821,16 @@ export function parsePaymentProofJson(rawText: string): PaymentProofBundle {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("payment proof must be a JSON object");
   const o = raw as Record<string, unknown>;
   if (o.schema !== PAYMENT_PROOF_V1_SCHEMA && o.schema !== PAYMENT_PROOF_V2_SCHEMA) {
-    throw new Error(`unsupported payment proof schema "${String(o.schema)}"`);
+    throw new Error("unsupported payment proof schema");
   }
   const line = o.line as Record<string, unknown> | undefined;
   if (!line || typeof line !== "object" || typeof line.amountWei !== "string" || !DEC_BIG_RE.test(line.amountWei)) {
     throw new Error("line.amountWei must be a decimal integer string");
   }
   if (!Array.isArray(o.proof) || o.proof.length > 32) throw new Error("proof must be an array of <= 32 steps");
+  if (!o.slipFields || typeof o.slipFields !== "object" || Array.isArray(o.slipFields) || typeof o.slipSignature !== "string") {
+    throw new Error("slipFields object and slipSignature string are required");
+  }
   return o as unknown as PaymentProofBundle;
 }
 
@@ -718,6 +844,7 @@ export function verifyPaymentProof(
   const token = bundle.line.token || USDT_BSC;
 
   let slipOk = false;
+  let merkleProofOk = false;
   let payerSigner: string | null = null;
   let leaksHeadcountLowerBound = false;
 
@@ -742,6 +869,7 @@ export function verifyPaymentProof(
       expectedPayerAddress: opts?.expectedPayerAddress,
     });
     slipOk = res.ok;
+    merkleProofOk = verifyProof(leafHash(line), bundle.proof, bundle.slipFields.root);
     payerSigner = recoverSigner(buildSlipMessage(bundle.slipFields), bundle.slipSignature);
     problems.push(...res.problems);
   } else {
@@ -764,6 +892,7 @@ export function verifyPaymentProof(
       expectedPayerAddress: opts?.expectedPayerAddress,
     });
     slipOk = res.ok;
+    merkleProofOk = res.merkleProofOk;
     payerSigner = res.signer;
     problems.push(...res.problems);
   }
@@ -773,57 +902,63 @@ export function verifyPaymentProof(
   let anchor: BundleAnchor | undefined;
 
   if (bundle.paymentEvidence) {
-    const { tx, receipt, blockHeader } = bundle.paymentEvidence;
-    const parsed = parseHinkalTx(tx, receipt, hinkal);
-    const blockNumber = Number(BigInt(blockHeader.number));
-    const tsSec = Number(BigInt(blockHeader.timestamp));
-    anchor = {
-      txHash: parsed.txHash,
-      blockNumber,
-      blockHash: blockHeader.hash.toLowerCase(),
-      receiptsRoot: blockHeader.receiptsRoot.toLowerCase(),
-      timestampUtc: new Date(tsSec * 1000).toISOString(),
-      bscScanTxUrl: `https://bscscan.com/tx/${parsed.txHash}`,
-      bscScanBlockUrl: `https://bscscan.com/block/${blockNumber}`,
-    };
-    if (!parsed.success || !parsed.toHinkal) {
-      problems.push("attached payment transaction failed or did not target Hinkal contract");
-    } else if (parsed.blockHash && parsed.blockHash !== blockHeader.hash.toLowerCase()) {
-      problems.push("receipt blockHash does not match attached blockHeader.hash");
-    } else if (bundle.line.method === "private") {
-      if (!parsed.circom) {
-        problems.push("attached transaction calldata could not be decoded as transact()");
-      } else {
-        try {
-          const parsedAddr = parsePrivateAddress(bundle.line.address);
-          const recomputed = recomputeCommitmentPoseidon({
-            amount: amountWei,
-            token,
-            recipientPrivateAddress: bundle.line.address,
-            timeStamp: parsed.circom.timeStamp,
-          });
-          const recHit = parsed.newCommitments.find((nc) => nc.commitment === recomputed);
-          const cdHit = parsed.circom.outputs.find((o) => o.emitted && o.commitment === recomputed);
-          poseidonCheck = {
-            receiptCommitment: recHit ? hex64(recHit.commitment) : "NOT_FOUND_IN_RECEIPT",
-            calldataCommitment: cdHit ? hex64(cdHit.commitment) : "NOT_FOUND_IN_CALLDATA",
-            recomputedCommitment: hex64(recomputed),
-            stealthAddress: parsedAddr.stealthAddress,
-            timeStamp: parsed.circom.timeStamp.toString(),
-            matched: Boolean(recHit && cdHit),
-          };
-          if (recHit && cdHit) onChainPaymentOk = true;
-          else problems.push("Poseidon4 commitment does not match any emitted NewCommitment log in the attached BSC receipt");
-        } catch (e) {
-          problems.push(`private address check failed: ${(e as Error).message}`);
+    try {
+      const { tx, receipt, blockHeader } = bundle.paymentEvidence;
+      const parsed = parseHinkalTx(tx, receipt, hinkal);
+      const blockNumber = Number(BigInt(blockHeader.number));
+      const tsSec = Number(BigInt(blockHeader.timestamp));
+      anchor = {
+        txHash: parsed.txHash,
+        blockNumber,
+        blockHash: blockHeader.hash.toLowerCase(),
+        receiptsRoot: blockHeader.receiptsRoot.toLowerCase(),
+        timestampUtc: new Date(tsSec * 1000).toISOString(),
+        bscScanTxUrl: `https://bscscan.com/tx/${parsed.txHash}`,
+        bscScanBlockUrl: `https://bscscan.com/block/${blockNumber}`,
+        observedCommitments: parsed.newCommitments.map((nc) => hex64(nc.commitment)),
+        observedPublicTransfers: parsed.payouts.map((p) => ({ to: p.to, amountWei: p.amount.toString() })),
+      };
+      if (!parsed.success || !parsed.toHinkal) {
+        problems.push("attached payment transaction failed or did not target Hinkal contract");
+      } else if (parsed.blockHash && parsed.blockHash !== blockHeader.hash.toLowerCase()) {
+        problems.push("receipt blockHash does not match attached blockHeader.hash");
+      } else if (bundle.line.method === "private") {
+        if (!parsed.circom) {
+          problems.push("attached transaction calldata could not be decoded as transact()");
+        } else {
+          try {
+            const parsedAddr = parsePrivateAddress(bundle.line.address);
+            const recomputed = recomputeCommitmentPoseidon({
+              amount: amountWei,
+              token,
+              recipientPrivateAddress: bundle.line.address,
+              timeStamp: parsed.circom.timeStamp,
+            });
+            const recHit = parsed.newCommitments.find((nc) => nc.commitment === recomputed);
+            const cdHit = parsed.circom.outputs.find((o) => o.emitted && o.commitment === recomputed);
+            poseidonCheck = {
+              receiptCommitment: recHit ? hex64(recHit.commitment) : "NOT_FOUND_IN_RECEIPT",
+              calldataCommitment: cdHit ? hex64(cdHit.commitment) : "NOT_FOUND_IN_CALLDATA",
+              recomputedCommitment: hex64(recomputed),
+              stealthAddress: parsedAddr.stealthAddress,
+              timeStamp: parsed.circom.timeStamp.toString(),
+              matched: Boolean(recHit && cdHit),
+            };
+            if (recHit && cdHit) onChainPaymentOk = true;
+            else problems.push("Poseidon4 commitment does not match any emitted NewCommitment log in the attached BSC receipt");
+          } catch {
+            problems.push("private address check failed");
+          }
         }
+      } else {
+        const hit = parsed.payouts.find(
+          (p) => sameAddr(p.to, bundle.line.address) && sameAddr(p.token, token) && p.amount === amountWei,
+        );
+        if (hit) onChainPaymentOk = true;
+        else problems.push("attached BSC receipt contains no ERC-20 Transfer(Hinkal -> recipient) matching line amount");
       }
-    } else {
-      const hit = parsed.payouts.find(
-        (p) => sameAddr(p.to, bundle.line.address) && sameAddr(p.token, token) && p.amount === amountWei,
-      );
-      if (hit) onChainPaymentOk = true;
-      else problems.push("attached BSC receipt contains no ERC-20 Transfer(Hinkal -> recipient) matching line amount");
+    } catch {
+      problems.push("attached paymentEvidence is malformed");
     }
   } else {
     problems.push("no raw BSC payment receipt attached (slip proves employer authorization only, not on-chain settlement)");
@@ -834,15 +969,22 @@ export function verifyPaymentProof(
       ? { thresholdWei: opts.minThresholdWei, meetsThreshold: amountWei >= opts.minThresholdWei }
       : undefined;
 
+  const expectedPayerAddressProvided = Boolean(opts?.expectedPayerAddress && opts.expectedPayerAddress.trim().length > 0);
+  const payerBindingChecked = Boolean(
+    expectedPayerAddressProvided &&
+      payerSigner &&
+      sameAddr(payerSigner, opts!.expectedPayerAddress!) &&
+      sameAddr(bundle.slipFields.payerAddress, opts!.expectedPayerAddress!),
+  );
+
   const privacyDisclosures = [
     "Hidden from verifier: total payroll amount, colleagues' lines, and other contractors' addresses.",
-    `Revealed to verifier (design trade-off): employer single-period wallet address (${bundle.slipFields.payerAddress}) and your single line's amount.`,
+    "Trust boundary: the on-chain receipt proves this exact commitment paid your stealth address; WHO the employer is comes solely from the EIP-191 signature and must be matched against a known employer address.",
     leaksHeadcountLowerBound
-      ? `v1 format disclosure: line seq=${(bundle as PaymentProofBundleV1).line.seq} and unpadded Merkle depth (${bundle.proof.length}) leak a lower bound on payroll headcount. Use veilroll/v2/payment-proof (fixed 2^8 padded tree, no seq) to hide headcount.`
-      : `v2 fixed-capacity tree (depth ${(bundle as PaymentProofBundleV2).slipFields.paddedDepth}): leaf omits seq and pads to ${1 << (bundle as PaymentProofBundleV2).slipFields.paddedDepth} slots so headcount is not leaked.`,
+      ? `v1 format disclosure: line seq and unpadded Merkle depth (${bundle.proof.length}) leak a lower bound on payroll headcount. Use veilroll/v2/payment-proof (fixed 2^8 padded tree, no seq) to hide headcount.`
+      : `v2 fixed-capacity tree (depth ${(bundle as PaymentProofBundleV2).slipFields.paddedDepth}): leaf omits seq and pads to ${1 << Math.min(20, Math.max(0, (bundle as PaymentProofBundleV2).slipFields.paddedDepth))} slots so headcount is not leaked.`,
   ];
 
-  const merkleProofOk = !problems.some((p) => p.includes("not under the"));
   const slipSignatureOk = Boolean(payerSigner && sameAddr(payerSigner, bundle.slipFields.payerAddress));
 
   return {
@@ -851,6 +993,8 @@ export function verifyPaymentProof(
     slipSignatureOk,
     merkleProofOk,
     onChainPaymentOk,
+    payerBindingChecked,
+    expectedPayerAddressProvided,
     payerSigner,
     lineId: bundle.line.lineId,
     payee: bundle.line.payee,

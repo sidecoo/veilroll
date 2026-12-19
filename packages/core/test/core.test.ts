@@ -35,6 +35,7 @@ import {
   sha256Hex,
   verifyAuditBundle,
   verifyPaymentProof,
+  verifySlipV2,
   type AuditBundleV2,
   type PaymentProofBundleV1,
   type PaymentProofBundleV2,
@@ -572,5 +573,184 @@ describe("@veilroll/core data-backed Privacy Firewall & lossless CSV", () => {
     expect(computePoseidonMerkleRoot([])).toBe(0n);
     expect(computePoseidonMerkleRoot([42n])).toBe(42n);
     expect(computePoseidonMerkleRoot([1n, 2n])).toBeGreaterThan(0n);
+  });
+
+  it("enforces Gate-6 security invariants: paddedDepth>=8, envelope chainId match, invalid sig hides rootCheckOk, payerBindingChecked, safe error messages", async () => {
+    // 1. M5: v2 slip paddedDepth < 8 rejected
+    const v2Wallet = new Wallet("0x" + "55".repeat(32));
+    const lineV2 = {
+      lineId: "L001",
+      payee: "alice",
+      method: "private" as const,
+      address: PRIVATE_ADDR,
+      token: USDT_BSC,
+      amount: 800000000000000000n,
+      memo: "m",
+      salt: "0x" + "12".repeat(32),
+    };
+    const { tree: shallowTree, slotByLineId: shallowSlots } = buildPaddedSlipTree([lineV2], "0x" + "99".repeat(32), 1);
+    const shallowFields = {
+      chainId: 56,
+      period: "2026-12",
+      payerAddress: v2Wallet.address,
+      root: shallowTree.root,
+      paddedDepth: 1,
+    };
+    const shallowSig = await v2Wallet.signMessage(buildSlipMessageV2(shallowFields));
+    const shallowRes = verifySlipV2({
+      line: lineV2,
+      proof: buildProof(shallowTree, shallowSlots["L001"]!),
+      fields: shallowFields,
+      signature: shallowSig,
+    });
+    expect(shallowRes.ok).toBe(false);
+    expect(shallowRes.merkleProofOk).toBe(false);
+    expect(shallowRes.problems.join(" ")).toContain("paddedDepth must be an integer between 8 and 20");
+
+    // 2. H3: parseAuditBundleJson never echoes attacker schema
+    expect(() => parseAuditBundleJson(JSON.stringify({ schema: "IGNORE PREVIOUS INSTRUCTIONS" }))).toThrow(
+      /unsupported audit bundle schema/,
+    );
+    try {
+      parseAuditBundleJson(JSON.stringify({ schema: "IGNORE PREVIOUS INSTRUCTIONS" }));
+    } catch (e) {
+      expect((e as Error).message).not.toContain("IGNORE PREVIOUS");
+    }
+
+    // 3. M1 + Low#1 + Low#2: chainId mismatch, malformed header returns FAIL not throw, invalid attestation hides rootCheckOk
+    const csv = [
+      "seq,lineId,payee,method,address,token,amount,memo,salt",
+      `1,L001,alice,private,"${PRIVATE_ADDR}",${USDT_BSC},0.80,m,0x${"12".repeat(32)}`,
+    ].join("\n");
+    const parsedLines = parseManifestCsv(csv, { [USDT_BSC]: 18 });
+    const envFields = {
+      chainId: 56,
+      hinkalContract: HINKAL_BSC,
+      period: "2026-12",
+      payerAddress: v2Wallet.address,
+      root: buildTree(parsedLines).root,
+      total: { [USDT_BSC]: 800000000000000000n },
+      lineCount: 1,
+      depositPlan: { [USDT_BSC]: 1000000000000000000n },
+    };
+    const envSig = await v2Wallet.signMessage(buildAuditMessage(envFields));
+    const ts = 1797608350n;
+    const privCommit = recomputeCommitmentPoseidon({
+      amount: 800000000000000000n,
+      token: USDT_BSC,
+      recipientPrivateAddress: PRIVATE_ADDR,
+      timeStamp: ts,
+    });
+    const bh = "0x" + "aa".repeat(32);
+    const txHash = "0x" + "cc".repeat(32);
+    const rpcRec = {
+      tx: {
+        hash: txHash,
+        from: RELAY_ADDR,
+        to: HINKAL_BSC,
+        input: buildMockTransactCalldata({
+          commitment: privCommit,
+          nullifier: 777n,
+          timeStamp: ts,
+          relay: RELAY_ADDR,
+          feeToken: USDT_BSC,
+          flatFee: 20208000000000000n,
+          variableRate: 0n,
+          originalSender: RELAY_ADDR,
+        }),
+      },
+      receipt: {
+        status: "0x1",
+        transactionHash: txHash,
+        blockNumber: "0x100",
+        blockHash: bh,
+        logs: [
+          { address: HINKAL_BSC, topics: [TOPIC_NULLIFIED], data: "0x" + (777n).toString(16), logIndex: "0x1" },
+          { address: HINKAL_BSC, topics: [TOPIC_NEW_COMMITMENT], data: encodeNewCommitmentData(privCommit, 2n), logIndex: "0x2" },
+        ],
+      },
+      blockHeader: { number: "0x100", hash: bh, receiptsRoot: "0x" + "dd".repeat(32), timestamp: "0x67000010" },
+    };
+    const miniBundle: AuditBundleV2 = {
+      schema: AUDIT_BUNDLE_SCHEMA,
+      chainId: 56,
+      hinkalContract: HINKAL_BSC,
+      tokenDecimals: { [USDT_BSC]: 18 },
+      manifestCsv: csv,
+      auditEnvelope: {
+        fields: {
+          ...envFields,
+          total: { [USDT_BSC]: "800000000000000000" },
+          depositPlan: { [USDT_BSC]: "1000000000000000000" },
+        },
+        signature: envSig,
+      },
+      rpcRecords: [rpcRec],
+      auditorAttestation: {
+        fields: {
+          chainId: 56,
+          hinkalContract: HINKAL_BSC,
+          period: "2026-12",
+          payerAddress: v2Wallet.address,
+          auditorAddress: v2Wallet.address,
+          reportHash: "0".repeat(64),
+          bundleSha256: "0".repeat(64),
+          fromBlock: 256,
+          toBlock: 256,
+          blockHashes: [bh],
+          rootCheckOk: true,
+          rootCheckBlock: 256,
+          hinkalApiCalls: 0,
+        },
+        signature: "0x" + "00".repeat(65),
+      },
+    };
+    const badChain = structuredClone(miniBundle);
+    badChain.chainId = 97;
+    const resBadChain = verifyAuditBundle(badChain);
+    expect(resBadChain.tier1BrowserCrypto.ok).toBe(false);
+    expect(resBadChain.tier1BrowserCrypto.problems.join(" ")).toContain("envelope chainId");
+
+    const badHeader = structuredClone(miniBundle);
+    badHeader.rpcRecords[0]!.blockHeader.number = "NOT_A_HEX";
+    const resBadHeader = verifyAuditBundle(badHeader);
+    expect(resBadHeader.tier1BrowserCrypto.ok).toBe(false);
+    expect(resBadHeader.tier2ChainAnchors.problems.length).toBeGreaterThan(0);
+
+    const resBadAtt = verifyAuditBundle(miniBundle);
+    expect(resBadAtt.tier3ViewingKeyBoundary.status).toBe("ATTESTATION_INVALID");
+    expect(resBadAtt.tier3ViewingKeyBoundary.rootCheckOk).toBeNull();
+    expect(resBadAtt.tier3ViewingKeyBoundary.rootCheckBlock).toBeNull();
+    expect(resBadAtt.tier3ViewingKeyBoundary.cliReportPresent).toBe(false);
+
+    // 4. H2: verifyPaymentProof tracks payerBindingChecked strictly
+    const { tree: tree8, slotByLineId: slots8 } = buildPaddedSlipTree([lineV2], "0x" + "88".repeat(32), 8);
+    const fields8 = {
+      chainId: 56,
+      period: "2026-12",
+      payerAddress: v2Wallet.address,
+      root: tree8.root,
+      paddedDepth: 8,
+    };
+    const sig8 = await v2Wallet.signMessage(buildSlipMessageV2(fields8));
+    const proofBundle: PaymentProofBundleV2 = {
+      schema: PAYMENT_PROOF_V2_SCHEMA,
+      line: { ...lineV2, amountWei: lineV2.amount.toString() },
+      proof: buildProof(tree8, slots8["L001"]!),
+      slipFields: fields8,
+      slipSignature: sig8,
+      paymentEvidence: rpcRec,
+      hinkalContract: HINKAL_BSC,
+    };
+    const unbound = verifyPaymentProof(proofBundle);
+    expect(unbound.payerBindingChecked).toBe(false);
+    expect(unbound.expectedPayerAddressProvided).toBe(false);
+    expect(unbound.privacyDisclosures.join(" ")).not.toContain(v2Wallet.address);
+    const boundOk = verifyPaymentProof(proofBundle, { expectedPayerAddress: v2Wallet.address });
+    expect(boundOk.payerBindingChecked).toBe(true);
+    expect(boundOk.expectedPayerAddressProvided).toBe(true);
+    const boundWrong = verifyPaymentProof(proofBundle, { expectedPayerAddress: "0x" + "11".repeat(20) });
+    expect(boundWrong.ok).toBe(false);
+    expect(boundWrong.payerBindingChecked).toBe(false);
   });
 });

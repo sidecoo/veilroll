@@ -555,18 +555,32 @@ export function verifySlip(args: {
   return { ok: problems.length === 0, problems };
 }
 
+export const MIN_PADDED_DEPTH_V2 = 8;
+export const MAX_PADDED_DEPTH_V2 = 20;
+
 export function verifySlipV2(args: {
   line: SlipLineV2;
   proof: ProofStep[];
   fields: SlipFieldsV2;
   signature: string;
   expectedPayerAddress?: string;
-}): { ok: boolean; problems: string[]; signer: string | null } {
+}): { ok: boolean; problems: string[]; signer: string | null; merkleProofOk: boolean } {
   const problems: string[] = [];
+  if (
+    !Number.isInteger(args.fields.paddedDepth) ||
+    args.fields.paddedDepth < MIN_PADDED_DEPTH_V2 ||
+    args.fields.paddedDepth > MAX_PADDED_DEPTH_V2
+  ) {
+    problems.push(`paddedDepth must be an integer between ${MIN_PADDED_DEPTH_V2} and ${MAX_PADDED_DEPTH_V2}`);
+  }
   if (args.proof.length !== args.fields.paddedDepth) {
     problems.push(`proof length (${args.proof.length}) does not match paddedDepth (${args.fields.paddedDepth})`);
   }
-  if (!verifyProof(leafHashV2(args.line), args.proof, args.fields.root)) {
+  const merkleProofOk =
+    args.proof.length === args.fields.paddedDepth &&
+    args.fields.paddedDepth >= MIN_PADDED_DEPTH_V2 &&
+    verifyProof(leafHashV2(args.line), args.proof, args.fields.root);
+  if (!merkleProofOk) {
     problems.push("v2 line is not under the padded signed root");
   }
   if (args.expectedPayerAddress && !sameAddr(args.fields.payerAddress, args.expectedPayerAddress)) {
@@ -576,7 +590,7 @@ export function verifySlipV2(args: {
   if (!signer || !sameAddr(signer, args.fields.payerAddress)) {
     problems.push("v2 slip signature was not made by payerAddress");
   }
-  return { ok: problems.length === 0, problems, signer };
+  return { ok: problems.length === 0, problems, signer, merkleProofOk };
 }
 
 export function verifyAuditorAttestation(args: {

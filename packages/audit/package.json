@@ -8,6 +8,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "audit:live": "tsx scripts/audit-live.ts",
+    "sign:bundle": "tsx scripts/sign-bundle.ts",
     "verify:deposit": "tsx scripts/verify-deposit.ts"
   },
   "dependencies": {

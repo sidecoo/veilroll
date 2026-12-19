@@ -6,13 +6,13 @@ import { App } from "../App";
 import {
   DEFAULT_PAYROLL_CSV,
   PRIVATE_ADDR_1,
-  applyCheatScenario,
+  applyMainnetBundleCheat,
   computePoseidonMerkleRoot,
-  createSampleAuditWorld,
-  reconcileOffline,
   sha256Hex,
+  verifyAuditBundle,
   type CheatId,
 } from "../lib/auditor";
+import { MAINNET_AUDIT_BUNDLE_2026_12_18 } from "../data/mainnetProofBundle";
 import {
   BN254_FIELD_PRIME,
   ManifestError,
@@ -47,54 +47,52 @@ afterAll(() => {
   globalThis.fetch = originalFetch;
 });
 
-describe("Offline Auditor Engine & 5 Cheat Injections", () => {
-  it("passes honest baseline with exact wei conservation and Poseidon tri-check", () => {
+describe("Real BSC Mainnet Bundle & 5-Attack Tamper Lab (Single @veilroll/core Engine)", () => {
+  it("verifies authentic 2026-12-18 BSC mainnet 4-tx bundle with Tier 1 Poseidon4 + Tier 3 team attestation", () => {
     expect(sha256Hex("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-    const world = createSampleAuditWorld();
-    const report = reconcileOffline(DEFAULT_PAYROLL_CSV, world);
-    expect(report.status).toBe("PASS");
-    expect(report.networkCallsToHinkal).toBe(0);
-    expect(report.reasons).toEqual([]);
-    expect(report.lines.every((l) => l.verdict === "PASS")).toBe(true);
-    expect(report.conservation.difference).toBe(0n);
-    const priv1 = report.lines.find((l) => l.lineId === "PAY-01")!;
-    expect(priv1.triCheck?.matched).toBe(true);
-    expect(priv1.triCheck?.calldataCommitment).toBe(priv1.triCheck?.recomputedCommitment);
-    expect(priv1.triCheck?.decryptedCommitment).toBe(priv1.triCheck?.recomputedCommitment);
-    expect(report.reportHash).toMatch(/^[0-9a-f]{64}$/);
+    const res = verifyAuditBundle(MAINNET_AUDIT_BUNDLE_2026_12_18, "built-in-mainnet-proof");
+    expect(res.tier1BrowserCrypto.ok).toBe(true);
+    expect(res.tier1BrowserCrypto.envelopeOk).toBe(true);
+    expect(res.tier1BrowserCrypto.lines).toHaveLength(2);
+    expect(res.tier1BrowserCrypto.lines.every((l) => l.verifiedInRawReceipt)).toBe(true);
+    expect(res.tier1BrowserCrypto.lines[0]!.poseidonCheck?.matched).toBe(true);
+    expect(res.tier2ChainAnchors.anchors).toHaveLength(4);
+    expect(res.tier2ChainAnchors.problems).toEqual([]);
+    expect(res.tier3ViewingKeyBoundary.status).toBe("ATTESTED_BY_CLI_AUDITOR");
+    expect(res.tier3ViewingKeyBoundary.rootCheckOk).toBe(true);
+    expect(res.tier3ViewingKeyBoundary.rootCheckBlock).toBe(140237525);
+    expect(res.tier3ViewingKeyBoundary.cliWarnings).toEqual([]);
   });
 
-  const cheatCases: { id: CheatId; lineId?: string; pattern: RegExp }[] = [
-    { id: "missing_payout", lineId: "PAY-03", pattern: /NOT_PAID/ },
-    { id: "duplicate_payment", lineId: "PAY-03", pattern: /DUPLICATE_PAYMENT/ },
-    { id: "tampered_amount", lineId: "PAY-04", pattern: /AMOUNT_MISMATCH/ },
-    { id: "swapped_private_recipient", lineId: "PAY-02", pattern: /RECIPIENT_MISMATCH/ },
-    { id: "unlisted_outflow", pattern: /UNLISTED_OUTFLOW/ },
+  const cheatCases: { id: CheatId; tier: "tier1" | "tier3" }[] = [
+    { id: "missing_payout", tier: "tier1" },
+    { id: "tampered_amount", tier: "tier1" },
+    { id: "swapped_private_recipient", tier: "tier1" },
+    { id: "unlisted_outflow", tier: "tier1" },
+    { id: "forged_attestation", tier: "tier3" },
   ];
 
   for (const tc of cheatCases) {
-    it(`cheat injection [${tc.id}] strictly returns FAIL with diagnostic`, () => {
-      const world = applyCheatScenario(createSampleAuditWorld(), tc.id);
-      const report = reconcileOffline(DEFAULT_PAYROLL_CSV, world);
-      expect(report.status).toBe("FAIL");
-      expect(report.reasons.join(" | ")).toMatch(tc.pattern);
-      if (tc.lineId) {
-        const target = report.lines.find((l) => l.lineId === tc.lineId)!;
-        expect(target.verdict).toBe("FAIL");
-        expect(target.reasons.join(" | ")).toMatch(tc.pattern);
+    it(`real-mainnet tamper [${tc.id}] strictly fails ${tc.tier} verification`, () => {
+      const mutated = applyMainnetBundleCheat(MAINNET_AUDIT_BUNDLE_2026_12_18, tc.id);
+      const res = verifyAuditBundle(mutated, "third-party-imported");
+      if (tc.tier === "tier1") {
+        expect(res.tier1BrowserCrypto.ok).toBe(false);
+        expect(res.tier1BrowserCrypto.problems.length).toBeGreaterThan(0);
       } else {
-        expect(report.nonPayroll.length).toBeGreaterThan(0);
+        expect(res.tier3ViewingKeyBoundary.status).toBe("ATTESTATION_INVALID");
+        expect(res.tier3ViewingKeyBoundary.rootCheckOk).toBeNull();
+        expect(res.tier3ViewingKeyBoundary.rootCheckBlock).toBeNull();
       }
     });
   }
 
-  it("marks entire report INCOMPLETE when dual-RPC Merkle root check fails", () => {
-    const world = createSampleAuditWorld();
-    world.completeness.rootCheckOk = false;
-    world.completeness.problems = ["rebuilt root != on-chain getRootHash()"];
-    const report = reconcileOffline(DEFAULT_PAYROLL_CSV, world);
-    expect(report.status).toBe("INCOMPLETE");
-    expect(report.lines.every((l) => l.verdict === "INCOMPLETE")).toBe(true);
+  it("rejects tampered blockHeader in Tier 2 and fails overall Tier 1 verdict", () => {
+    const mutated = structuredClone(MAINNET_AUDIT_BUNDLE_2026_12_18);
+    mutated.rpcRecords[0]!.blockHeader.hash = "0xbad";
+    const res = verifyAuditBundle(mutated, "third-party-imported");
+    expect(res.tier2ChainAnchors.problems.length).toBeGreaterThan(0);
+    expect(res.tier1BrowserCrypto.ok).toBe(false);
   });
 });
 
@@ -163,39 +161,34 @@ describe("Role-Based 4-Tab UI Rendering & Interactive Workflows", () => {
   it("renders all 4 role tabs, verifies real BSC mainnet bundle + L001 slip + 5 cheats + self-red-flagging firewall with zero HTTP calls", () => {
     render(<App />);
 
-    // Tab 01: Auditor — defaults to real 2026-12-18 BSC mainnet 3-tier raw-receipt verification
+    // Tab 01: Auditor — defaults to real 2026-12-18 BSC mainnet 3-tier raw-receipt verification + real-mainnet Tamper Lab
     expect(screen.getByTestId("zero-hinkal-badge")).toHaveTextContent(/Zero calls to api\.hinkal\.io \/ enclave/i);
     expect(screen.getByTestId("tier1-status")).toHaveTextContent(/BROWSER CRYPTO VERIFIED/i);
-    expect(screen.getByTestId("tier2-status")).toHaveTextContent(/4 BSC MAINNET ANCHORS/i);
+    expect(screen.getByTestId("tier2-status")).toHaveTextContent(/4 SELF-REPORTED RPC ANCHORS/i);
     expect(screen.getByTestId("tier3-status")).toHaveTextContent(/ATTESTED_BY_CLI_AUDITOR/i);
     expect(screen.getByTestId("mainnet-line-L001")).toBeInTheDocument();
     expect(screen.getByTestId("mainnet-line-L002")).toBeInTheDocument();
 
-    // Switch to 5-Cheat Tamper Lab and verify all 5 cheat injections return FAIL
-    fireEvent.click(screen.getByTestId("mode-tamper-lab"));
-    expect(screen.getByTestId("audit-verdict")).toHaveTextContent("PASS");
-    const uiCheats: { id: CheatId; lineId?: string }[] = [
-      { id: "missing_payout", lineId: "PAY-03" },
-      { id: "duplicate_payment", lineId: "PAY-03" },
-      { id: "tampered_amount", lineId: "PAY-04" },
-      { id: "swapped_private_recipient", lineId: "PAY-02" },
-      { id: "unlisted_outflow" },
-    ];
-    for (const c of uiCheats) {
-      fireEvent.click(screen.getByTestId(`cheat-${c.id}`));
-      expect(screen.getByTestId("audit-verdict")).toHaveTextContent("FAIL");
-      if (c.lineId) {
-        expect(screen.getByTestId(`line-verdict-${c.lineId}`)).toHaveTextContent("FAIL");
-      }
-    }
+    // Test real-mainnet tamper attacks directly on MAINNET_AUDIT_BUNDLE_2026_12_18
+    fireEvent.click(screen.getByTestId("cheat-missing_payout"));
+    expect(screen.getByTestId("tier1-status")).toHaveTextContent(/FAILED/i);
+    fireEvent.click(screen.getByTestId("cheat-forged_attestation"));
+    expect(screen.getByTestId("tier3-status")).toHaveTextContent(/ATTESTATION_INVALID/i);
+    expect(screen.getByTestId("tier3-root-check")).toHaveTextContent(/Not attested/i);
+    fireEvent.click(screen.getByTestId("cheat-none"));
+    expect(screen.getByTestId("tier1-status")).toHaveTextContent(/BROWSER CRYPTO VERIFIED/i);
 
-    // Tab 02: Contractor — Real BSC Mainnet L001 Proof of Payment + v2 padded + tamper detection
+    // Tab 02: Contractor — Real BSC Mainnet L001 Proof of Payment + Expected Employer Binding + v2 padded + tamper detection
     fireEvent.click(screen.getByRole("tab", { name: /Contractor/i }));
-    expect(screen.getByTestId("slip-verdict")).toHaveTextContent(/VERIFIED ON-CHAIN PRIVATE PAYMENT/i);
+    expect(screen.getByTestId("slip-verdict")).toHaveTextContent(/EMPLOYER BOUND/i);
+    fireEvent.click(screen.getByText(/Clear \(Unbound Mode\)/i));
+    expect(screen.getByTestId("slip-verdict")).toHaveTextContent(/EMPLOYER IDENTITY UNCHECKED/i);
+    expect(screen.getByTestId("employer-unchecked-warning")).toBeInTheDocument();
+    fireEvent.click(screen.getByText(/Bind 2026-12-18 Mainnet Payer/i));
     fireEvent.click(screen.getByTestId("slip-tamper-tamper_amount"));
     expect(screen.getByTestId("slip-verdict")).toHaveTextContent(/PROOF FAILED/i);
     fireEvent.click(screen.getByTestId("slip-preset-v2"));
-    expect(screen.getByTestId("slip-verdict")).toHaveTextContent(/VERIFIED ON-CHAIN PRIVATE PAYMENT/i);
+    expect(screen.getByTestId("slip-verdict")).toHaveTextContent(/EMPLOYER BOUND/i);
 
     // Tab 03: Payer — Completed Mainnet Proof banner (no PENDING_LIVE_MAINNET_RUN) + Firewall self-red-flag + Guardrails
     fireEvent.click(screen.getByRole("tab", { name: /Payer/i }));
@@ -218,7 +211,7 @@ describe("Role-Based 4-Tab UI Rendering & Interactive Workflows", () => {
     expect(screen.getByTestId("actor-summary")).toHaveTextContent(/ENCLAVE_PUBKEY/i);
     expect(screen.getByTestId("mutation-score-badge")).toHaveTextContent("STRYKER 94.86%");
     expect(screen.getByTestId("evidence-count")).toHaveTextContent(String(EVIDENCE_ITEMS.length));
-    expect(screen.getByText(/226 \/ 226/)).toBeInTheDocument();
+    expect(screen.getByText(/228 \/ 228/)).toBeInTheDocument();
 
     // Keyboard tab navigation (ArrowLeft from Public returns to Payer)
     fireEvent.keyDown(screen.getByRole("tab", { name: /Public/i }), { key: "ArrowLeft" });

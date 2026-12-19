@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { hexlify } from "ethers";
@@ -23,10 +24,40 @@ describe("the auditor never talks to Hinkal", () => {
     expect(auditLive, "audit-live.ts").toMatch(/redactText/);
   });
 
-  it("audit-live canary redaction strips hex and decimal key variants cleanly", () => {
-    const auditLiveSrc = readFileSync(path.join(here, "../scripts/audit-live.ts"), "utf8");
-    expect(auditLiveSrc).toContain("registerSecretVariants");
-    expect(auditLiveSrc).toContain("[REDACTED]");
+  it("audit-live behavioral canary test strips hex and decimal key variants on CLI error output", { timeout: 20_000 }, () => {
+    const canaryHex = "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef";
+    const canaryDec = BigInt(canaryHex).toString(10);
+    const badSpk = `${canaryDec},not-a-valid-coord`;
+    const scriptPath = path.join(here, "../scripts/audit-live.ts");
+    const tsxCli = path.join(here, "../../../node_modules/tsx/dist/cli.mjs");
+    const run = spawnSync(
+      process.execPath,
+      [
+        tsxCli,
+        scriptPath,
+        "--manifest",
+        path.join(here, "nonexistent-manifest.csv"),
+        "--envelope",
+        path.join(here, "nonexistent-envelope.json"),
+        "--from-block",
+        "100",
+        "--to-block",
+        "200",
+      ],
+      {
+        env: {
+          ...process.env,
+          VEILROLL_NULLIFYING_KEY: canaryHex,
+          VEILROLL_SPENDING_PUBKEY: badSpk,
+        },
+        encoding: "utf8",
+        timeout: 15_000,
+      },
+    );
+    const combined = `${run.stdout ?? ""}\n${run.stderr ?? ""}`;
+    expect(run.status).not.toBe(0);
+    expect(combined).not.toContain(canaryHex.slice(2));
+    expect(combined).not.toContain(canaryDec);
     // Verify decrypt.ts does not echo invalid spendingPublicKey coordinate text
     const decryptSrc = readFileSync(path.join(here, "../src/decrypt.ts"), "utf8");
     expect(decryptSrc).not.toMatch(/invalid spendingPublicKey coordinate:\s*\$\{/);

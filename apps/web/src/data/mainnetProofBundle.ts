@@ -1,16 +1,11 @@
 import type { AuditBundleV2, PaymentProofBundleV1, PaymentProofBundleV2 } from "@veilroll/core/src/index.js";
 
-export const LIVE_ROOT_CHECK_VERIFIED = {
-  "blockNumber": 140237525,
-  "leafCount": 1363,
-  "computedRoot": "0x0927888b767711fe268bdbbdb0e824477f56f3d4517b53bc101c436f24f82232",
-  "endpoints": [
-    "https://bsc.rpc.blxrbdn.com",
-    "https://bsc-dataseed.binance.org"
-  ],
-  "ok": true
-} as const;
-
+/**
+ * Real BSC Mainnet (chainId 56) payroll proof bundle (period 2026-12-18-mainnet-proof).
+ * Generated strictly from raw BSC mainnet RPC payloads + offline CLI reconciliation (0 Hinkal API calls,
+ * full 1,363-leaf root checked at block 140,237,525, 0 warnings) and self-attested via packages/audit/scripts/sign-bundle.ts
+ * using a dedicated randomly generated Veilroll team attestation key (zero viewing/private keys embedded).
+ */
 export const MAINNET_AUDIT_BUNDLE_2026_12_18: AuditBundleV2 = {
   "schema": "veilroll/v2/audit-bundle",
   "chainId": 56,
@@ -396,7 +391,7 @@ export const MAINNET_AUDIT_BUNDLE_2026_12_18: AuditBundleV2 = {
       "hinkalContract": "0x7cb60446d7635C68EDf1c568cac74A1f98c1Cfa4",
       "period": "2026-12-18-mainnet-proof",
       "payerAddress": "0x46110Ab71FB615A2a618fFA78e3CA0A105bc5Fd8",
-      "auditorAddress": "0xAe72A48c1a36bd18Af168541c53037965d26e4A8",
+      "auditorAddress": "0xebeF1DEF8Bb898f4Ea9bD071Be3a6431b67Aa1c4",
       "reportHash": "4aed045bc0ee2078fc265342d5a5cb25e7e0915e7af9ce65ec6efba032cf7f1c",
       "bundleSha256": "0aeb97860b549c7eb4c64fd0309bceee8e7a48082171d3e4e9adefc39912b910",
       "fromBlock": 140090440,
@@ -411,7 +406,7 @@ export const MAINNET_AUDIT_BUNDLE_2026_12_18: AuditBundleV2 = {
       "rootCheckBlock": 140237525,
       "hinkalApiCalls": 0
     },
-    "signature": "0x81b2d68df66a5c66a60e69150503c4bf3f8a3f94906f0d49a40a80024b149c6341a1e05768ccc1d7f8084ddc19659892cb22f7798b16e6708dd766a1ddde3c9f1b"
+    "signature": "0x9e143bb266b689f48d5da33be01043fadabd9f51553e257605db70a7ff65b16356c6d192c1b9a827271765862a3936e81c53342278e6b39d87e3cd670ec34b2d1c"
   }
 };
 
@@ -529,46 +524,46 @@ export const MAINNET_L001_PAYMENT_PROOF_V2_DEMO: PaymentProofBundleV2 = {
   },
   "proof": [
     {
-      "sibling": "0xe59c5f638197c22833da155e62e59fbec3b076e1984467b178cbe173c151b3c0",
+      "sibling": "0xd6436958acad369dc83ee611147de5ef5d252d4ff318b1306e10c8a5a59c9cb5",
+      "side": "left"
+    },
+    {
+      "sibling": "0x475f0294a899151a2463ecfa847889d206b57149d0c41ee93456822b2ea512d4",
       "side": "right"
     },
     {
-      "sibling": "0x01ae2dee15a5f2ee9760ad3652934aea538b6d98f8d27b8edb8c2c9c6b627b99",
+      "sibling": "0x9993e6f29f2df3bafdc37d6ad3b97fb75aa4f833badbf056e51f7c75254e28a4",
+      "side": "left"
+    },
+    {
+      "sibling": "0xdac1a66ff731958b75feaa52046e8c715489ea52a86a4086a9dcbd937bacc8e8",
       "side": "right"
     },
     {
-      "sibling": "0x94f7ad1e164c31403cc3223302686427e62a308522755f2c4438d7d61981480b",
+      "sibling": "0xee1f89851a8c32822f5bfa94a6cbf3624a845d1c8c7e05057df1e5ea343a72d7",
       "side": "left"
     },
     {
-      "sibling": "0xda3753698b383d60f589b723e6cfc15e8e90f27159908f3f0b4e241b1973b3ab",
-      "side": "left"
-    },
-    {
-      "sibling": "0x193994a1fde1abe9e084ba262cb71c855c5ec572e790330fa3cec7deb9124fb4",
-      "side": "left"
-    },
-    {
-      "sibling": "0x38e1fbb59371a74fc800437ff4f9ca025eb8100c650197ec2df6e1ec6624766c",
+      "sibling": "0xf54f480a2290730ecdd0dd3f06d5f7fbaf394c01b2f05fe545e040c8638db1bc",
       "side": "right"
     },
     {
-      "sibling": "0xe1889d7988a8cae87c1c0b354f9542502e07ee6f0ae200227ea2b8d8e8327da7",
+      "sibling": "0xf40aa3dc198e8deed353b5b03325ad206e1450e60070e0509c98457b3376311a",
       "side": "left"
     },
     {
-      "sibling": "0x812efb1eca600761d0396c6f429e2f731668a07589b578966da0518083b286dd",
+      "sibling": "0x96073dc17994ffe61b1e694d4fe9ff834611bfb6aaa7cc6b3ff6e5e06e5f8399",
       "side": "right"
     }
   ],
   "slipFields": {
     "chainId": 56,
     "period": "2026-12-18-mainnet-proof",
-    "payerAddress": "0x62f94E9AC9349BCCC61Bfe66ddAdE6292702EcB6",
-    "root": "0xc200e8f69f92e1d05c6e48f7bb2047154edf178f957cba2fd080eef55d4d0cef",
+    "payerAddress": "0x46110Ab71FB615A2a618fFA78e3CA0A105bc5Fd8",
+    "root": "0xe0257a80873295d44d62830c0ceb819409cf96ddece7c46df63f2474236e195e",
     "paddedDepth": 8
   },
-  "slipSignature": "0x709d23f83727c2de3dc4e9394a0755e8430bd5be2a02cc7db776fb0ddbba932655ba9b5053aa2235a99e2bb285cc3c4601e42dd3462d0dc7dd0aab6757187d001b",
+  "slipSignature": "0x382c7008d69614810ae6f9ebad23edd7042ea91e874bc11d409ed65db13b49df3242eb10bb5026647dd4ae58893bdf03a2b8b3f500b6ca9b71297430833e30141c",
   "paymentEvidence": {
     "tx": {
       "hash": "0xad37a5943957863fbc88f1625c0f44b82c4ab6a7259b33127f014f8e5506ce3d",
@@ -640,5 +635,12 @@ export const MAINNET_L001_PAYMENT_PROOF_V2_DEMO: PaymentProofBundleV2 = {
     }
   },
   "hinkalContract": "0x7cb60446d7635C68EDf1c568cac74A1f98c1Cfa4",
-  "disclosure": "v2 fixed-capacity (2^8 = 256 slots) padded Merkle slip demonstrating zero headcount leakage (depth=8, no seq) anchored to the real BSC mainnet L001 receipt (signed by deterministic test key 0x62f94E9AC9349BCCC61Bfe66ddAdE6292702EcB6)."
+  "disclosure": "v2 fixed-capacity 2^8 (256-slot) padded Merkle payslip for real BSC mainnet L001 (tx 0xad37a594...ce3d), signed offline by the real retired single-period payer wallet (0x4611...5Fd8) with zero broadcast."
 };
+
+export const LIVE_ROOT_CHECK_VERIFIED = {
+  blockNumber: 140237525,
+  leafCount: 1363,
+  computedRoot: "0x0927888b767711fe268bdbbdb0e824477f56f3d4517b53bc101c436f24f82232",
+  endpoints: ["https://bsc.rpc.blxrbdn.com", "https://bsc-dataseed.binance.org"],
+} as const;

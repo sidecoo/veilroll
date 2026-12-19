@@ -1,29 +1,34 @@
 import { useMemo, useState, type ChangeEvent, type DragEvent } from "react";
 import {
+  USDT_BSC,
   buildAccountingCsv,
   formatExactWeiDecimal,
-  formatTokenAmount,
   parseAuditBundleJson,
+  sameAddr,
   verifyAuditBundle,
   type AccountingCsvRow,
   type AuditBundleV2,
 } from "@veilroll/core/src/index.js";
-import {
-  CHEAT_OPTIONS,
-  DEFAULT_PAYROLL_CSV,
-  applyCheatScenario,
-  createSampleAuditWorld,
-  reconcileOffline,
-  type CheatId,
-} from "../lib/auditor";
+import { CHEAT_OPTIONS, applyMainnetBundleCheat, type CheatId } from "../lib/auditor";
 import { MAINNET_AUDIT_BUNDLE_2026_12_18 } from "../data/mainnetProofBundle";
 import { MERKLE_ROOT_PROOF } from "../data/verifiedEvidence";
 
-type AuditorMode = "mainnet_bundle" | "tamper_lab" | "import_bundle";
+type AuditorMode = "mainnet_bundle" | "import_bundle";
 
 function shortHex(h: string, head = 12, tail = 8): string {
   if (h.length <= head + tail + 2) return h;
   return `${h.slice(0, head)}…${h.slice(-tail)}`;
+}
+
+function tokenDecimalsFor(bundle: AuditBundleV2, token: string): number {
+  for (const [k, dec] of Object.entries(bundle.tokenDecimals)) {
+    if (sameAddr(k, token)) return dec;
+  }
+  return 18;
+}
+
+function tokenSymbolFor(token: string): string {
+  return sameAddr(token, USDT_BSC) ? "USDT" : shortHex(token, 8, 4);
 }
 
 function triggerDownload(filename: string, content: string, mime: string): void {
@@ -40,6 +45,7 @@ function triggerDownload(filename: string, content: string, mime: string): void 
 
 export function AuditorWorkbench() {
   const [mode, setMode] = useState<AuditorMode>("mainnet_bundle");
+  const [activeCheat, setActiveCheat] = useState<CheatId>("none");
 
   // Import custom bundle state
   const [importedJson, setImportedJson] = useState("");
@@ -47,44 +53,20 @@ export function AuditorWorkbench() {
   const [importedBundle, setImportedBundle] = useState<AuditBundleV2 | null>(null);
   const [exportNote, setExportNote] = useState<string | null>(null);
 
-  // Tamper lab state
-  const [csvText, setCsvText] = useState(DEFAULT_PAYROLL_CSV);
-  const [activeCheat, setActiveCheat] = useState<CheatId>("none");
-  const [simulateRpcLie, setSimulateRpcLie] = useState(false);
-
-  const baseWorld = useMemo(() => createSampleAuditWorld(), []);
-
-  const activeBundle: AuditBundleV2 | null =
-    mode === "mainnet_bundle" ? MAINNET_AUDIT_BUNDLE_2026_12_18 : mode === "import_bundle" ? importedBundle : null;
+  const activeBundle: AuditBundleV2 | null = useMemo(() => {
+    if (mode === "mainnet_bundle") {
+      return applyMainnetBundleCheat(MAINNET_AUDIT_BUNDLE_2026_12_18, activeCheat);
+    }
+    return importedBundle;
+  }, [mode, activeCheat, importedBundle]);
 
   const bundleResult = useMemo(() => {
     if (!activeBundle) return null;
     return verifyAuditBundle(
       activeBundle,
-      mode === "mainnet_bundle" ? "built-in-mainnet-proof" : "third-party-imported",
+      mode === "mainnet_bundle" && activeCheat === "none" ? "built-in-mainnet-proof" : "third-party-imported",
     );
-  }, [activeBundle, mode]);
-
-  const labEvaluation = useMemo(() => {
-    const world = applyCheatScenario(baseWorld, activeCheat);
-    if (simulateRpcLie) {
-      world.completeness = {
-        complete: false,
-        dualRpcAgree: false,
-        rootCheckOk: false,
-        problems: [
-          `tree root: rebuilt ${MERKLE_ROOT_PROOF.totalLeaves.toLocaleString()}-leaf Poseidon root ${shortHex(MERKLE_ROOT_PROOF.computedRoot, 14, 6)} != tampered RPC getRootHash() 0xdead0001…9999`,
-          "dual-RPC mismatch between bsc.rpc.blxrbdn.com and bsc-dataseed.binance.org",
-        ],
-      };
-    }
-    try {
-      const report = reconcileOffline(csvText, world);
-      return { ok: true as const, report, world };
-    } catch (e) {
-      return { ok: false as const, error: (e as Error).message, world };
-    }
-  }, [baseWorld, activeCheat, csvText, simulateRpcLie]);
+  }, [activeBundle, mode, activeCheat]);
 
   const activeCheatMeta = CHEAT_OPTIONS.find((c) => c.id === activeCheat)!;
 
@@ -112,8 +94,7 @@ export function AuditorWorkbench() {
       setImportError("File exceeds 2 MB safety limit.");
       return;
     }
-    const text = await file.text();
-    handleLoadJsonText(text);
+    handleLoadJsonText(await file.text());
   };
 
   const handleDrop = async (e: DragEvent<HTMLDivElement>) => {
@@ -124,8 +105,7 @@ export function AuditorWorkbench() {
       setImportError("File exceeds 2 MB safety limit.");
       return;
     }
-    const text = await file.text();
-    handleLoadJsonText(text);
+    handleLoadJsonText(await file.text());
   };
 
   const handleExportAccountingCsv = () => {
@@ -138,7 +118,7 @@ export function AuditorWorkbench() {
     const rows: AccountingCsvRow[] = [];
 
     for (const line of bundleResult.tier1BrowserCrypto.lines) {
-      const dec = activeBundle.tokenDecimals[line.token] ?? activeBundle.tokenDecimals[line.token.toLowerCase()] ?? 18;
+      const dec = tokenDecimalsFor(activeBundle, line.token);
       const anchor = line.txHash ? anchorByTx.get(line.txHash.toLowerCase()) : undefined;
       rows.push({
         period,
@@ -159,7 +139,7 @@ export function AuditorWorkbench() {
       });
     }
     for (const tot of bundleResult.tier1BrowserCrypto.observedTotals) {
-      const dec = activeBundle.tokenDecimals[tot.token] ?? 18;
+      const dec = tokenDecimalsFor(activeBundle, tot.token);
       if (tot.depositsIn > 0n) {
         rows.push({
           period,
@@ -251,6 +231,10 @@ export function AuditorWorkbench() {
     setExportNote("Downloaded self-contained zero-secret AuditBundleV2 JSON.");
   };
 
+  const isAttestedRootChecked =
+    bundleResult?.tier3ViewingKeyBoundary.status === "ATTESTED_BY_CLI_AUDITOR" &&
+    bundleResult.tier3ViewingKeyBoundary.rootCheckOk === true;
+
   return (
     <div className="panel-inner">
       {/* Mode Switcher & Zero-Network Guarantee */}
@@ -261,8 +245,9 @@ export function AuditorWorkbench() {
               Offline Auditor Workbench — Three-Tier Cryptographic Verification
             </h2>
             <p className="ledger-card-subtitle">
-              Decodes raw BSC RPC transactions &amp; receipts in-browser via shared <span className="mono">@veilroll/core</span>{" "}
-              and strictly separates what a keyless browser can cryptographically verify from what requires the offline CLI viewing key.
+              Single <span className="mono">@veilroll/core</span> engine (zero duplicate browser engine). Decodes raw BSC RPC
+              transactions &amp; receipts offline and strictly separates what a keyless browser can verify from what requires the
+              offline CLI viewing key.
             </p>
           </div>
           <span className="stamp stamp-pass" data-testid="zero-hinkal-badge">
@@ -281,19 +266,7 @@ export function AuditorWorkbench() {
               setExportNote(null);
             }}
           >
-            Live BSC Mainnet Proof (2026-12-18 · 4 Raw Txs)
-          </button>
-          <button
-            type="button"
-            className={mode === "tamper_lab" ? "btn btn-active" : "btn"}
-            aria-pressed={mode === "tamper_lab"}
-            data-testid="mode-tamper-lab"
-            onClick={() => {
-              setMode("tamper_lab");
-              setExportNote(null);
-            }}
-          >
-            5-Cheat Tamper Lab (Simulated)
+            Live BSC Mainnet Proof + 5-Attack Tamper Lab
           </button>
           <button
             type="button"
@@ -305,77 +278,111 @@ export function AuditorWorkbench() {
               setExportNote(null);
             }}
           >
-            Import .veilroll-audit.json
+            Import .veilroll-audit.json (Offline)
           </button>
         </div>
 
-        {mode === "import_bundle" && (
-          <div style={{ marginBlockStart: "1rem" }} className="no-print">
-            <div
-              className="dropzone"
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={handleDrop}
-              data-testid="bundle-dropzone"
-            >
-              <strong>Drop a .veilroll-audit.json file here</strong> (max 2 MB, raw receipts only — zero secrets), or pick a file:
-              <div style={{ marginBlockStart: "0.5rem", display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
-                <input
-                  type="file"
-                  accept=".json,application/json"
-                  aria-label="Upload audit bundle JSON file"
-                  onChange={handleFileChange}
-                />
+        {mode === "mainnet_bundle" && (
+          <div style={{ marginBlockStart: "0.9rem" }} className="no-print">
+            <div className="control-bar" role="group" aria-label="Real mainnet tamper attacks">
+              <span className="metric-label" style={{ marginInlineEnd: "0.35rem" }}>
+                Tamper Real BSC Mainnet Bundle:
+              </span>
+              {CHEAT_OPTIONS.map((c) => (
                 <button
+                  key={c.id}
                   type="button"
-                  className="btn btn-subtle"
-                  onClick={() => handleLoadJsonText(JSON.stringify(MAINNET_AUDIT_BUNDLE_2026_12_18, null, 2))}
+                  className={activeCheat === c.id ? (c.id === "none" ? "btn btn-active" : "btn btn-danger-active") : "btn btn-subtle"}
+                  aria-pressed={activeCheat === c.id}
+                  data-testid={`cheat-${c.id}`}
+                  onClick={() => {
+                    setActiveCheat(c.id);
+                    setExportNote(null);
+                  }}
                 >
-                  Load 2026-12-18 Mainnet Bundle into Importer
+                  {c.label}
                 </button>
-              </div>
+              ))}
             </div>
-            <div className="field" style={{ marginBlockStart: "0.75rem" }}>
-              <label htmlFor="bundle-json-paste">Or paste AuditBundleV2 JSON</label>
-              <textarea
-                id="bundle-json-paste"
-                placeholder='{"schema":"veilroll/v2/audit-bundle", ...}'
-                value={importedJson}
-                onChange={(e) => handleLoadJsonText(e.target.value)}
-              />
+            <div className={`notice ${activeCheat === "none" ? "notice-pass" : "notice-fail"}`} style={{ marginBlockStart: "0.75rem" }}>
+              <strong>{activeCheat === "none" ? "Authentic BSC Mainnet Bundle:" : `Injected Attack (${activeCheatMeta.shortTag}):`}</strong>{" "}
+              {activeCheatMeta.description}
             </div>
-            {importError && (
-              <div className="notice notice-fail" style={{ marginBlockStart: "0.75rem" }} role="alert">
-                <strong>Bundle Rejected:</strong> {importError}
-              </div>
-            )}
           </div>
         )}
       </section>
 
-      {/* THREE-TIER LIVE MAINNET / IMPORTED BUNDLE VERIFICATION */}
+      {/* IMPORT DROPZONE */}
+      {mode === "import_bundle" && (
+        <section className="ledger-card no-print" aria-labelledby="import-heading">
+          <div className="ledger-card-header">
+            <div>
+              <h3 id="import-heading" className="ledger-card-title">
+                Import Offline Audit Bundle (<span className="mono">.veilroll-audit.json</span>)
+              </h3>
+              <p className="ledger-card-subtitle">
+                Drop a zero-secret bundle exported by <span className="mono">npm run audit:live -- --export-bundle</span> (and
+                optionally signed by <span className="mono">npm run sign:bundle</span>). Processed 100% locally in memory (max 2 MB).
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-subtle"
+              onClick={() => handleLoadJsonText(JSON.stringify(MAINNET_AUDIT_BUNDLE_2026_12_18, null, 2))}
+            >
+              Load Built-In Mainnet Bundle Sample
+            </button>
+          </div>
+
+          <div
+            className="dropzone"
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={handleDrop}
+            role="region"
+            aria-label="Drop audit bundle JSON file"
+          >
+            <p style={{ margin: "0 0 0.5rem", fontWeight: 600 }}>Drag &amp; drop a .veilroll-audit.json file here</p>
+            <input type="file" accept=".json,.veilroll-audit.json,application/json" onChange={handleFileChange} aria-label="Choose audit bundle JSON file" />
+          </div>
+
+          <div className="field" style={{ marginBlockStart: "0.85rem" }}>
+            <label htmlFor="bundle-json-textarea">Or paste AuditBundleV2 JSON directly</label>
+            <textarea
+              id="bundle-json-textarea"
+              placeholder='{"schema":"veilroll/v2/audit-bundle", ...}'
+              value={importedJson}
+              onChange={(e) => handleLoadJsonText(e.target.value)}
+            />
+          </div>
+          {importError && (
+            <div className="notice notice-fail" style={{ marginBlockStart: "0.75rem" }} role="alert">
+              <strong>Bundle Validation Error:</strong> {importError}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* THREE-TIER BUNDLE VERIFICATION VIEW (REAL BSC MAINNET PROOF OR IMPORTED BUNDLE) */}
       {bundleResult && activeBundle && (
         <>
           <section className="ledger-card" aria-labelledby="reconcile-report-heading">
             <div className="ledger-card-header">
               <div>
                 <h3 id="reconcile-report-heading" className="ledger-card-title">
-                  Payroll Reconciliation Report — Period <span className="mono">{activeBundle.auditEnvelope.fields.period}</span>
+                  Payroll Reconciliation Report — Period{" "}
+                  <span className="mono">{activeBundle.auditEnvelope.fields.period}</span>
                 </h3>
                 <p className="ledger-card-subtitle">
-                  Source:{" "}
-                  <strong>
-                    {bundleResult.sourceLabel === "built-in-mainnet-proof"
-                      ? "Built-In Real BSC Mainnet Proof (2026-12-18)"
-                      : "Third-Party Provided Bundle (verify Tier 2 anchors & Tier 3 signer independently)"}
-                  </strong>{" "}
-                  · Payer Identity <span className="mono">{activeBundle.auditEnvelope.fields.payerAddress}</span>
+                  Arithmetic &amp; cryptographic reconciliation report (not a CPA legal attestation). Source:{" "}
+                  <strong className="mono">{bundleResult.sourceLabel}</strong> · Chain{" "}
+                  <span className="mono">{activeBundle.chainId}</span>.
                 </p>
               </div>
               <div className="control-bar no-print">
                 <button type="button" className="btn" data-testid="export-csv-btn" onClick={handleExportAccountingCsv}>
                   Export Lossless Accounting CSV
                 </button>
-                <button type="button" className="btn" data-testid="print-report-btn" onClick={() => window.print()}>
+                <button type="button" className="btn btn-subtle" onClick={() => window.print()}>
                   Print / Save Reconciliation Report
                 </button>
                 <button type="button" className="btn btn-subtle" onClick={handleDownloadBundle}>
@@ -394,7 +401,10 @@ export function AuditorWorkbench() {
             <div className="tier-grid" data-testid="three-tier-summary">
               <div className={`tier-card ${bundleResult.tier1BrowserCrypto.ok ? "tier-1" : "tier-fail"}`}>
                 <div className="tier-header">
-                  <span className="stamp stamp-pass" data-testid="tier1-status">
+                  <span
+                    className={`stamp ${bundleResult.tier1BrowserCrypto.ok ? "stamp-pass" : "stamp-fail"}`}
+                    data-testid="tier1-status"
+                  >
                     TIER 1 · {bundleResult.tier1BrowserCrypto.ok ? "BROWSER CRYPTO VERIFIED" : "FAILED"}
                   </span>
                 </div>
@@ -431,18 +441,22 @@ export function AuditorWorkbench() {
                 </ul>
               </div>
 
-              <div className="tier-card tier-2">
+              <div className={`tier-card ${bundleResult.tier2ChainAnchors.problems.length === 0 ? "tier-2" : "tier-fail"}`}>
                 <div className="tier-header">
-                  <span className="stamp stamp-neutral" data-testid="tier2-status">
-                    TIER 2 · {bundleResult.tier2ChainAnchors.anchors.length} BSC MAINNET ANCHORS
+                  <span
+                    className={`stamp ${bundleResult.tier2ChainAnchors.problems.length === 0 ? "stamp-neutral" : "stamp-fail"}`}
+                    data-testid="tier2-status"
+                  >
+                    TIER 2 · {bundleResult.tier2ChainAnchors.anchors.length} SELF-REPORTED RPC ANCHORS
                   </span>
                 </div>
                 <p className="tier-desc">
-                  Each raw receipt is bound to its canonical BSC block hash &amp; <span className="mono">receiptsRoot</span>. Click any link to cross-check on BscScan:
+                  Self-reported BSC RPC receipts (the keyless browser does not verify block-header MPT proofs). Cross-check these tx
+                  hashes, commitments, and transfer amounts directly on BscScan:
                 </p>
                 <ul className="tier-list">
                   {bundleResult.tier2ChainAnchors.anchors.map((a) => (
-                    <li key={a.txHash} className="mono" style={{ fontSize: "0.76rem" }}>
+                    <li key={a.txHash} className="mono" style={{ fontSize: "0.74rem" }}>
                       Block{" "}
                       <a href={a.bscScanBlockUrl} target="_blank" rel="noopener noreferrer">
                         {a.blockNumber.toLocaleString()}
@@ -450,16 +464,36 @@ export function AuditorWorkbench() {
                       ·{" "}
                       <a href={a.bscScanTxUrl} target="_blank" rel="noopener noreferrer">
                         {shortHex(a.txHash, 10, 6)} ↗
-                      </a>{" "}
-                      (hash {shortHex(a.blockHash, 8, 4)})
+                      </a>
+                      {a.observedCommitments.length > 0 && (
+                        <div style={{ color: "var(--ink-secondary)", fontSize: "0.7rem" }}>
+                          commit: {shortHex(a.observedCommitments[0]!, 12, 6)}
+                          {a.observedCommitments.length > 1 ? ` (+${a.observedCommitments.length - 1})` : ""}
+                        </div>
+                      )}
+                      {a.observedPublicTransfers.length > 0 && (
+                        <div style={{ color: "var(--ink-secondary)", fontSize: "0.7rem" }}>
+                          transfer: {formatExactWeiDecimal(BigInt(a.observedPublicTransfers[0]!.amountWei), 18)} →{" "}
+                          {shortHex(a.observedPublicTransfers[0]!.to, 8, 4)}
+                        </div>
+                      )}
                     </li>
                   ))}
                 </ul>
               </div>
 
-              <div className="tier-card tier-3">
+              <div
+                className={`tier-card ${
+                  bundleResult.tier3ViewingKeyBoundary.status === "ATTESTATION_INVALID" ? "tier-fail" : "tier-3"
+                }`}
+              >
                 <div className="tier-header">
-                  <span className="stamp stamp-warn" data-testid="tier3-status">
+                  <span
+                    className={`stamp ${
+                      bundleResult.tier3ViewingKeyBoundary.status === "ATTESTATION_INVALID" ? "stamp-fail" : "stamp-warn"
+                    }`}
+                    data-testid="tier3-status"
+                  >
                     TIER 3 · VIEWING-KEY SCOPE ({bundleResult.tier3ViewingKeyBoundary.status})
                   </span>
                 </div>
@@ -475,22 +509,30 @@ export function AuditorWorkbench() {
                       {bundleResult.tier3ViewingKeyBoundary.auditorAddress
                         ? shortHex(bundleResult.tier3ViewingKeyBoundary.auditorAddress, 10, 6)
                         : "Unattested"}
-                    </span>
+                    </span>{" "}
+                    {bundleResult.tier3ViewingKeyBoundary.status === "ATTESTED_BY_CLI_AUDITOR" &&
+                      bundleResult.sourceLabel === "built-in-mainnet-proof" && (
+                        <span style={{ color: "var(--ink-secondary)" }}>(Self-attested Veilroll team key; no external CPA)</span>
+                      )}
                   </li>
                   <li>
                     Full-Tree Merkle Root Check:{" "}
-                    <strong>
-                      {bundleResult.tier3ViewingKeyBoundary.rootCheckOk
+                    <strong data-testid="tier3-root-check">
+                      {isAttestedRootChecked
                         ? `PASS at block ${bundleResult.tier3ViewingKeyBoundary.rootCheckBlock?.toLocaleString()}`
-                        : "Not attested"}
+                        : bundleResult.tier3ViewingKeyBoundary.status === "ATTESTATION_INVALID"
+                          ? "Not attested (signature invalid)"
+                          : "Not attested"}
                     </strong>
                   </li>
                   <li>
                     CLI Warnings:{" "}
-                    <strong>
-                      {bundleResult.tier3ViewingKeyBoundary.cliWarnings.length === 0
-                        ? "0 warnings"
-                        : bundleResult.tier3ViewingKeyBoundary.cliWarnings.join("; ")}
+                    <strong data-testid="tier3-cli-warnings">
+                      {!bundleResult.tier3ViewingKeyBoundary.cliReportPresent
+                        ? "No CLI report attached"
+                        : bundleResult.tier3ViewingKeyBoundary.cliWarnings.length === 0
+                          ? "0 warnings"
+                          : bundleResult.tier3ViewingKeyBoundary.cliWarnings.join("; ")}
                     </strong>
                   </li>
                 </ul>
@@ -498,10 +540,36 @@ export function AuditorWorkbench() {
             </div>
 
             {bundleResult.tier1BrowserCrypto.problems.length > 0 && (
-              <div className="notice notice-fail" style={{ marginBlockStart: "0.9rem" }} role="alert">
+              <div className="notice notice-fail" style={{ marginBlockStart: "0.9rem" }} role="alert" data-testid="tier1-problems">
                 <strong>Tier 1 Verification Failures:</strong>
                 <ul style={{ margin: "0.4rem 0 0", paddingInlineStart: "1.2rem" }}>
                   {bundleResult.tier1BrowserCrypto.problems.map((p, i) => (
+                    <li key={i} className="mono" style={{ fontSize: "0.8rem" }}>
+                      {p}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {bundleResult.tier2ChainAnchors.problems.length > 0 && (
+              <div className="notice notice-fail" style={{ marginBlockStart: "0.9rem" }} role="alert" data-testid="tier2-problems">
+                <strong>Tier 2 RPC Anchor Integrity Failures:</strong>
+                <ul style={{ margin: "0.4rem 0 0", paddingInlineStart: "1.2rem" }}>
+                  {bundleResult.tier2ChainAnchors.problems.map((p, i) => (
+                    <li key={i} className="mono" style={{ fontSize: "0.8rem" }}>
+                      {p}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {bundleResult.tier3ViewingKeyBoundary.problems.length > 0 && (
+              <div className="notice notice-fail" style={{ marginBlockStart: "0.9rem" }} role="alert" data-testid="tier3-problems">
+                <strong>Tier 3 Auditor Attestation Failures:</strong>
+                <ul style={{ margin: "0.4rem 0 0", paddingInlineStart: "1.2rem" }}>
+                  {bundleResult.tier3ViewingKeyBoundary.problems.map((p, i) => (
                     <li key={i} className="mono" style={{ fontSize: "0.8rem" }}>
                       {p}
                     </li>
@@ -522,70 +590,74 @@ export function AuditorWorkbench() {
                     <th scope="col">Payee</th>
                     <th scope="col">Rail</th>
                     <th scope="col" className="align-right">
-                      Exact Amount (USDT)
+                      Exact Amount
                     </th>
                     <th scope="col">Tier 1 Verdict</th>
                     <th scope="col">Cryptographic Raw-Receipt Proof</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {bundleResult.tier1BrowserCrypto.lines.map((line) => (
-                    <tr key={line.lineId} className={line.verifiedInRawReceipt ? undefined : "row-fail"} data-testid={`mainnet-line-${line.lineId}`}>
-                      <th scope="row" className="mono">
-                        #{line.seq} {line.lineId}
-                      </th>
-                      <td data-label="Payee">{line.payee}</td>
-                      <td data-label="Rail">
-                        <span className="mono">{line.method}</span>
-                      </td>
-                      <td data-label="Exact Amount" className="mono align-right">
-                        {formatExactWeiDecimal(line.amount, 18)}
-                      </td>
-                      <td data-label="Verdict">
-                        <span className={`stamp ${line.verifiedInRawReceipt ? "stamp-pass" : "stamp-fail"}`}>
-                          {line.verifiedInRawReceipt ? "RAW RECEIPT MATCH" : "FAIL"}
-                        </span>
-                      </td>
-                      <td data-label="Raw-Receipt Proof">
-                        {line.txHash && (
-                          <div className="mono" style={{ fontSize: "0.76rem", color: "var(--ink-secondary)" }}>
-                            tx:{" "}
-                            <a href={`https://bscscan.com/tx/${line.txHash}`} target="_blank" rel="noopener noreferrer">
-                              {shortHex(line.txHash, 14, 10)} ↗
-                            </a>{" "}
-                            (block {line.blockNumber?.toLocaleString()}, logIndex {line.logIndex})
-                          </div>
-                        )}
-                        {line.poseidonCheck && (
-                          <div className={`tri-check-box ${line.poseidonCheck.matched ? "" : "tri-fail"}`}>
-                            <div className="tri-row">
-                              <span className="tri-label">Receipt NewCommitment Log</span>
-                              <span>{shortHex(line.poseidonCheck.receiptCommitment, 16, 10)}</span>
+                  {bundleResult.tier1BrowserCrypto.lines.map((line) => {
+                    const dec = tokenDecimalsFor(activeBundle, line.token);
+                    const sym = tokenSymbolFor(line.token);
+                    return (
+                      <tr key={line.lineId} className={line.verifiedInRawReceipt ? undefined : "row-fail"} data-testid={`mainnet-line-${line.lineId}`}>
+                        <th scope="row" className="mono">
+                          #{line.seq} {line.lineId}
+                        </th>
+                        <td data-label="Payee">{line.payee}</td>
+                        <td data-label="Rail">
+                          <span className="mono">{line.method}</span>
+                        </td>
+                        <td data-label="Exact Amount" className="mono align-right">
+                          {formatExactWeiDecimal(line.amount, dec)} {sym}
+                        </td>
+                        <td data-label="Verdict">
+                          <span className={`stamp ${line.verifiedInRawReceipt ? "stamp-pass" : "stamp-fail"}`}>
+                            {line.verifiedInRawReceipt ? "RAW RECEIPT MATCH" : "FAIL"}
+                          </span>
+                        </td>
+                        <td data-label="Raw-Receipt Proof">
+                          {line.txHash && (
+                            <div className="mono" style={{ fontSize: "0.76rem", color: "var(--ink-secondary)" }}>
+                              tx:{" "}
+                              <a href={`https://bscscan.com/tx/${line.txHash}`} target="_blank" rel="noopener noreferrer">
+                                {shortHex(line.txHash, 14, 10)} ↗
+                              </a>{" "}
+                              (block {line.blockNumber?.toLocaleString()}, logIndex {line.logIndex})
                             </div>
-                            <div className="tri-row">
-                              <span className="tri-label">Calldata outCommitments</span>
-                              <span>{shortHex(line.poseidonCheck.calldataCommitment, 16, 10)}</span>
+                          )}
+                          {line.poseidonCheck && (
+                            <div className={`tri-check-box ${line.poseidonCheck.matched ? "" : "tri-fail"}`}>
+                              <div className="tri-row">
+                                <span className="tri-label">Receipt NewCommitment Log</span>
+                                <span>{shortHex(line.poseidonCheck.receiptCommitment, 16, 10)}</span>
+                              </div>
+                              <div className="tri-row">
+                                <span className="tri-label">Calldata outCommitments</span>
+                                <span>{shortHex(line.poseidonCheck.calldataCommitment, 16, 10)}</span>
+                              </div>
+                              <div className="tri-row">
+                                <span className="tri-label">Browser Poseidon4 Recompute</span>
+                                <span>{shortHex(line.poseidonCheck.recomputedCommitment, 16, 10)}</span>
+                              </div>
+                              <div className="tri-row">
+                                <span className="tri-label">Stealth / Timestamp</span>
+                                <span>
+                                  {shortHex(line.poseidonCheck.stealthAddress, 12, 6)} @ ts={line.poseidonCheck.timeStamp} (EXACT MATCH)
+                                </span>
+                              </div>
                             </div>
-                            <div className="tri-row">
-                              <span className="tri-label">Browser Poseidon4 Recompute</span>
-                              <span>{shortHex(line.poseidonCheck.recomputedCommitment, 16, 10)}</span>
+                          )}
+                          {line.reasons.map((r, i) => (
+                            <div key={i} style={{ color: "var(--fail)", fontWeight: 600, fontSize: "0.82rem" }}>
+                              {r}
                             </div>
-                            <div className="tri-row">
-                              <span className="tri-label">Stealth / Timestamp</span>
-                              <span>
-                                {shortHex(line.poseidonCheck.stealthAddress, 12, 6)} @ ts={line.poseidonCheck.timeStamp} (EXACT MATCH)
-                              </span>
-                            </div>
-                          </div>
-                        )}
-                        {line.reasons.map((r, i) => (
-                          <div key={i} style={{ color: "var(--fail)", fontWeight: 600, fontSize: "0.82rem" }}>
-                            {r}
-                          </div>
-                        ))}
-                      </td>
-                    </tr>
-                  ))}
+                          ))}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -596,34 +668,56 @@ export function AuditorWorkbench() {
                 <h4 style={{ margin: "0 0 0.65rem", fontFamily: "var(--font-serif)" }}>
                   Raw-Receipt Observed Token Flows (Lossless Wei)
                 </h4>
-                {bundleResult.tier1BrowserCrypto.observedTotals.map((tot) => (
-                  <div key={tot.token} className="tri-check-box">
-                    <div className="tri-row">
-                      <span className="tri-label">Deposit Inflow (Transfer → Hinkal)</span>
-                      <span>{formatExactWeiDecimal(tot.depositsIn, 18)} USDT</span>
+                {bundleResult.tier1BrowserCrypto.observedTotals.map((tot) => {
+                  const dec = tokenDecimalsFor(activeBundle, tot.token);
+                  const sym = tokenSymbolFor(tot.token);
+                  return (
+                    <div key={tot.token} className="tri-check-box">
+                      <div className="tri-row">
+                        <span className="tri-label">Deposit Inflow (Transfer → Hinkal)</span>
+                        <span>
+                          {formatExactWeiDecimal(tot.depositsIn, dec)} {sym}
+                        </span>
+                      </div>
+                      <div className="tri-row">
+                        <span className="tri-label">Verified Payroll Lines</span>
+                        <span>
+                          {formatExactWeiDecimal(tot.linePaid, dec)} {sym}
+                        </span>
+                      </div>
+                      <div className="tri-row">
+                        <span className="tri-label">Relayer Fees (Transfer → Relay)</span>
+                        <span>
+                          {formatExactWeiDecimal(tot.relayerFees, dec)} {sym}
+                        </span>
+                      </div>
+                      <div className="tri-row">
+                        <span className="tri-label">Public Refund to Payer</span>
+                        <span>
+                          {formatExactWeiDecimal(tot.refundsToPayer, dec)} {sym}
+                        </span>
+                      </div>
+                      {tot.unlistedPublicPayouts > 0n && (
+                        <div className="tri-row" style={{ color: "var(--fail)" }}>
+                          <span className="tri-label">Unlisted Public Outflows (UNAUTHORIZED)</span>
+                          <span>
+                            {formatExactWeiDecimal(tot.unlistedPublicPayouts, dec)} {sym}
+                          </span>
+                        </div>
+                      )}
+                      <div className="tri-row" style={{ borderTop: "1px solid var(--rule)", paddingTop: "0.3rem" }}>
+                        <span className="tri-label">Unspent Residual (Tier 3 Closing Dust)</span>
+                        <span>
+                          {formatExactWeiDecimal(tot.unexplainedResidual, dec)} {sym}
+                        </span>
+                      </div>
+                      <div className="tri-row">
+                        <span className="tri-label">Residual Wei (Requires Viewing Key to Prove Unspent)</span>
+                        <span>{tot.unexplainedResidual.toString()} wei</span>
+                      </div>
                     </div>
-                    <div className="tri-row">
-                      <span className="tri-label">Verified Payroll Lines</span>
-                      <span>{formatExactWeiDecimal(tot.linePaid, 18)} USDT</span>
-                    </div>
-                    <div className="tri-row">
-                      <span className="tri-label">Relayer Fees (Transfer → Relay)</span>
-                      <span>{formatExactWeiDecimal(tot.relayerFees, 18)} USDT</span>
-                    </div>
-                    <div className="tri-row">
-                      <span className="tri-label">Public Refund to Payer</span>
-                      <span>{formatExactWeiDecimal(tot.refundsToPayer, 18)} USDT</span>
-                    </div>
-                    <div className="tri-row" style={{ borderTop: "1px solid var(--rule)", paddingTop: "0.3rem" }}>
-                      <span className="tri-label">Unspent Residual (Tier 3 Closing Dust)</span>
-                      <span>{formatExactWeiDecimal(tot.unexplainedResidual, 18)} USDT</span>
-                    </div>
-                    <div className="tri-row">
-                      <span className="tri-label">Residual Wei (Requires Viewing Key to Prove Unspent)</span>
-                      <span>{tot.unexplainedResidual.toString()} wei</span>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               <div className="ledger-card" style={{ padding: "1rem" }}>
@@ -641,7 +735,15 @@ export function AuditorWorkbench() {
                   </div>
                   {bundleResult.tier1BrowserCrypto.cliReportHashIntegrity.declaredHash && (
                     <div style={{ marginTop: "0.35rem" }}>
-                      <div className="tri-label">CLI Report Canonical SHA-256 (Root-Checked, 0 Warnings)</div>
+                      <div className="tri-label">
+                        CLI Report Canonical SHA-256 (
+                        {isAttestedRootChecked && bundleResult.tier3ViewingKeyBoundary.cliWarnings.length === 0
+                          ? "Attested Root-Checked, 0 Warnings"
+                          : bundleResult.tier1BrowserCrypto.cliReportHashIntegrity.matched
+                            ? "Hash Intact — Unattested / With Warnings"
+                            : "HASH MISMATCH"}
+                        )
+                      </div>
                       <div className="hash-pill">{bundleResult.tier1BrowserCrypto.cliReportHashIntegrity.declaredHash}</div>
                     </div>
                   )}
@@ -655,200 +757,6 @@ export function AuditorWorkbench() {
             </div>
           </section>
         </>
-      )}
-
-      {/* SIMULATED 5-CHEAT TAMPER LAB */}
-      {mode === "tamper_lab" && (
-        <section className="ledger-card" aria-labelledby="cheat-heading">
-          <div className="ledger-card-header">
-            <div>
-              <h3 id="cheat-heading" className="ledger-card-title">
-                5-Cheat Tamper Injection &amp; Reconciliation Testbed (Simulated World)
-              </h3>
-              <p className="ledger-card-subtitle">
-                Inject any of 5 dishonest-payer attacks into the recorded event stream to watch the corresponding line and
-                conservation ledger flip to <span className="mono">FAIL</span> immediately.
-              </p>
-            </div>
-            <button
-              type="button"
-              className="btn btn-subtle"
-              onClick={() => {
-                setCsvText(DEFAULT_PAYROLL_CSV);
-                setActiveCheat("none");
-                setSimulateRpcLie(false);
-              }}
-            >
-              Reset Baseline
-            </button>
-          </div>
-
-          <div className="metric-grid" style={{ marginBlockEnd: "1rem" }}>
-            <div className="metric-box">
-              <span className="metric-label">Audit Verdict</span>
-              <span
-                className="metric-value"
-                data-testid="audit-verdict"
-                style={{
-                  color:
-                    !labEvaluation.ok || labEvaluation.report.status === "FAIL"
-                      ? "var(--fail)"
-                      : labEvaluation.report.status === "INCOMPLETE"
-                        ? "var(--warn)"
-                        : "var(--pass)",
-                }}
-              >
-                {labEvaluation.ok ? labEvaluation.report.status : "CSV_ERROR"}
-              </span>
-              <span className="metric-note">
-                {labEvaluation.ok
-                  ? `${labEvaluation.report.lines.filter((l) => l.verdict === "PASS").length}/${labEvaluation.report.lines.length} lines passed`
-                  : "Manifest CSV rejected"}
-              </span>
-            </div>
-            <div className="metric-box">
-              <span className="metric-label">Conservation Delta</span>
-              <span className="metric-value">
-                {labEvaluation.ok ? `${labEvaluation.report.conservation.difference.toString()} wei` : "—"}
-              </span>
-              <span className="metric-note">Simulated viewing-key reconciliation</span>
-            </div>
-            <div className="metric-box">
-              <span className="metric-label">Outbound Hinkal Calls</span>
-              <span className="metric-value">0</span>
-              <span className="metric-note">Strict CSP connect-src &apos;none&apos;</span>
-            </div>
-          </div>
-
-          <div className="control-bar" role="group" aria-label="Cheat injection presets">
-            {CHEAT_OPTIONS.map((opt) => {
-              const selected = activeCheat === opt.id;
-              const cls = selected ? (opt.id === "none" ? "btn btn-active" : "btn btn-danger-active") : "btn";
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  className={cls}
-                  aria-pressed={selected}
-                  data-testid={`cheat-${opt.id}`}
-                  onClick={() => setActiveCheat(opt.id)}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              className={simulateRpcLie ? "btn btn-danger-active" : "btn"}
-              aria-pressed={simulateRpcLie}
-              onClick={() => setSimulateRpcLie((v) => !v)}
-            >
-              {simulateRpcLie ? "Restore Verified Dual-RPC Root" : "Simulate Lying RPC (INCOMPLETE)"}
-            </button>
-          </div>
-
-          <div className={`notice ${activeCheat === "none" && !simulateRpcLie ? "notice-pass" : "notice-fail"}`} style={{ marginBlockStart: "0.9rem" }} role="status">
-            <strong>Active Scenario ({activeCheatMeta.shortTag}):</strong> {activeCheatMeta.description}
-          </div>
-
-          {!labEvaluation.ok && (
-            <div className="notice notice-fail" style={{ marginBlockStart: "0.9rem" }} role="alert">
-              <strong>Strict RFC 4180 CSV Rejection:</strong> {labEvaluation.error}
-            </div>
-          )}
-
-          {labEvaluation.ok && (
-            <>
-              {labEvaluation.report.reasons.length > 0 && (
-                <div className="notice notice-fail" style={{ marginBlockStart: "0.9rem" }} role="alert">
-                  <strong>Audit Failure Diagnostics ({labEvaluation.report.reasons.length}):</strong>
-                  <ul style={{ margin: "0.4rem 0 0", paddingInlineStart: "1.2rem" }}>
-                    {labEvaluation.report.reasons.map((r, idx) => (
-                      <li key={idx} className="mono" style={{ fontSize: "0.8rem" }}>
-                        {r}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              <div tabIndex={0} role="region" aria-labelledby="reconcile-table-caption" className="table-wrapper" style={{ marginBlockStart: "1rem" }}>
-                <table className="data-table">
-                  <caption id="reconcile-table-caption">
-                    Simulated Payroll Reconciliation &amp; Poseidon Commitment Tri-Check
-                  </caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Line</th>
-                      <th scope="col">Payee</th>
-                      <th scope="col">Rail</th>
-                      <th scope="col" className="align-right">
-                        Amount (USDT)
-                      </th>
-                      <th scope="col">Verdict</th>
-                      <th scope="col">Proof / Diagnostic</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {labEvaluation.report.lines.map((line) => (
-                      <tr
-                        key={line.lineId}
-                        className={line.verdict === "FAIL" ? "row-fail" : line.verdict === "INCOMPLETE" ? "row-warn" : undefined}
-                        data-testid={`line-row-${line.lineId}`}
-                      >
-                        <th scope="row" className="mono">
-                          #{line.seq} {line.lineId}
-                        </th>
-                        <td data-label="Payee">{line.payee}</td>
-                        <td data-label="Rail">
-                          <span className="mono">{line.method}</span>
-                        </td>
-                        <td data-label="Amount" className="mono align-right">
-                          {formatTokenAmount(line.amount)}
-                        </td>
-                        <td data-label="Verdict">
-                          <span
-                            className={`stamp ${
-                              line.verdict === "PASS" ? "stamp-pass" : line.verdict === "FAIL" ? "stamp-fail" : "stamp-warn"
-                            }`}
-                            data-testid={`line-verdict-${line.lineId}`}
-                          >
-                            {line.verdict}
-                          </span>
-                        </td>
-                        <td data-label="Proof / Diagnostic">
-                          {line.reasons.map((why, i) => (
-                            <div key={i} style={{ color: "var(--fail)", fontWeight: 600, fontSize: "0.82rem" }}>
-                              {why}
-                            </div>
-                          ))}
-                          {line.triCheck && (
-                            <div className={`tri-check-box ${line.triCheck.matched ? "" : "tri-fail"}`}>
-                              <div className="tri-row">
-                                <span className="tri-label">Recomputed Poseidon4</span>
-                                <span>{shortHex(line.triCheck.recomputedCommitment, 16, 10)} ({line.triCheck.matched ? "EXACT MATCH" : "MISMATCH"})</span>
-                              </div>
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
-
-          <details style={{ marginBlockStart: "1rem" }}>
-            <summary style={{ cursor: "pointer", fontWeight: 700, fontSize: "0.88rem", color: "var(--accent)" }}>
-              Inspect or Edit Simulated Payroll Manifest CSV (RFC 4180 strict parser)
-            </summary>
-            <div className="field" style={{ marginBlockStart: "0.75rem" }}>
-              <label htmlFor="auditor-csv-input">Simulated Payroll Manifest CSV</label>
-              <textarea id="auditor-csv-input" value={csvText} onChange={(e) => setCsvText(e.target.value)} />
-            </div>
-          </details>
-        </section>
       )}
 
       {/* Full-Tree Leaf-0 On-Chain Merkle Root Reconstruction Proof (64-hex padded!) */}

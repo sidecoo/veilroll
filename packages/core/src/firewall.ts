@@ -42,11 +42,13 @@ export const BSC_SHALLOW_POOL_EMPIRICAL = {
   spendsWithin15mOfDepositPct: 50.0,
   spendsWithin1hOfDepositPct: 84.4,
   windows: [
-    { label: "15 min", blocks: 2_000, pctLe3Candidates: 100.0, medianCandidates: 1, p90Candidates: 2 },
-    { label: "1 hour", blocks: 8_000, pctLe3Candidates: 100.0, medianCandidates: 2, p90Candidates: 2 },
-    { label: "6 hours", blocks: 48_000, pctLe3Candidates: 65.6, medianCandidates: 2, p90Candidates: 5 },
-    { label: "24 hours", blocks: 192_000, pctLe3Candidates: 18.8, medianCandidates: 4, p90Candidates: 7 },
+    { label: "15 min", blocks: 2_000, pctLe3Candidates: 100.0, medianCandidates: 1, p90Candidates: 2, zeroCandidateSpends: 16 },
+    { label: "1 hour", blocks: 8_000, pctLe3Candidates: 100.0, medianCandidates: 2, p90Candidates: 2, zeroCandidateSpends: 5 },
+    { label: "6 hours", blocks: 48_000, pctLe3Candidates: 65.6, medianCandidates: 2, p90Candidates: 5, zeroCandidateSpends: 2 },
+    { label: "24 hours", blocks: 192_000, pctLe3Candidates: 18.8, medianCandidates: 4, p90Candidates: 7, zeroCandidateSpends: 0 },
   ],
+  sampleMethodologyNote:
+    "n = 32 spends across 44 txs (12 deposits, 32 spends). In the 15 min window, 16/32 spends had 0 candidate deposits in-window (meaning their source deposit occurred earlier). Reproduce via scripts/analyze-shallow-pool.mjs.",
 } as const;
 
 export interface PrivacyFirewallInput {
@@ -96,10 +98,10 @@ export function evaluatePrivacyFirewall(input: PrivacyFirewallInput): PrivacyFir
     findings.push({
       code: "FEE_REVEALS_AMOUNT",
       severity: "HIGH",
-      title: "Public relayer fee reveals private transfer amount within a few percent",
-      leaks: "Approximate USD value of every relayed private-to-private transfer",
+      title: "Public relayer fee reveals exact private transfer amount via same-period gas baseline",
+      leaks: "Exact or near-exact USD value of every relayed private-to-private transfer",
       visibleTo: "Public BSC observers (ERC-20 Transfer from Hinkal to relayer)",
-      evidence: `Hinkal BSC relayer charges ~0.0205 USDT flat + ${input.feeBps} bps (${(input.feeBps / 100).toFixed(2)}%) publicly in USDT. Inverting (fee - 0.0205) / 0.0025 estimates each private leg's amount within a few percent.`,
+      evidence: `BSC mainnet calldata audit (variableRate = 0): Hinkal embeds a ${input.feeBps} bps (${(input.feeBps / 100).toFixed(2)}%) surcharge inside the public flatFee. On our own live mainnet proof, L001 private transfer (0xad37…ce3d) paid 0.022208 USDT vs simultaneous L002 public baseline 0.020208 USDT — subtracting the baseline yields 0.0020 / 0.0025 = 0.800 USDT exact.`,
       mitigation:
         "Split private payouts into fixed standard denominations (e.g., 100 / 500 USDT chunks) or self-relay when gas-payer linkability is acceptable; never claim private transfer amounts are completely hidden from fee analysis.",
     });
