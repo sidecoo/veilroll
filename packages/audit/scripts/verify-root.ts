@@ -4,6 +4,7 @@
 // The script reads the missing tail (blocks after the file's last event up to the check block) from a public RPC,
 // then compares the rebuilt root with eth_call getRootHash() / m_index() at that block on two public endpoints. Read-only.
 import { readFileSync } from "node:fs";
+import { hex64 } from "@veilroll/core/src/util.js";
 import { checkRootOnChain, decodeNewCommitmentLogs } from "../src/merkle.js";
 import { defaultRpc } from "../src/events.js";
 import { HINKAL_BSC, TOPIC_NEW_COMMITMENT, type RpcLog } from "../src/txparse.js";
@@ -50,8 +51,8 @@ console.log(
       tailNote,
       leavesUsed: res.leafCount,
       firstEventBlock: Math.min(...events.map((e) => e.blockNumber)),
-      computedRoot: res.computedRoot ? "0x" + res.computedRoot.toString(16) : null,
-      onChainRoots: res.onChainRoots.map((r) => (r === null ? null : "0x" + r.toString(16))),
+      computedRoot: res.computedRoot !== undefined ? hex64(res.computedRoot) : null,
+      onChainRoots: res.onChainRoots.map((r) => (r === null ? null : hex64(r))),
       onChainLeafCounts: res.onChainLeafCounts.map(String),
       endpoints: [A, B],
     },

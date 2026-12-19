@@ -1,4 +1,5 @@
 import { getAddress, isAddress } from "ethers";
+import { evaluatePrivacyFirewall, type PrivacyFirewallReport } from "@veilroll/core/src/firewall.js";
 import { buildTree, canonicalPrivateAddress, type ManifestLine } from "@veilroll/audit/src/manifest.js";
 import { parseHinkalTx } from "@veilroll/audit/src/txparse.js";
 import type { JournalLike } from "./journal.js";
@@ -32,6 +33,9 @@ export interface Plan {
   headroom: bigint;
   limits: RunnerConfig["limits"];
   steps: string[];
+  spreadMinutes: number;
+  spreadEnforcementNote: string;
+  privacyFirewall: PrivacyFirewallReport;
 }
 
 const ZERO = "0x0000000000000000000000000000000000000000";
@@ -77,6 +81,22 @@ export function plan(cfg: RunnerConfig, lines: ManifestLine[]): Plan {
     headroom: cfg.depositAmount - total - fees - cfg.refundFeeReserve,
     limits: cfg.limits,
     steps: ["deposit", ...ls.map((l) => `line ${l.seq} ${l.lineId} ${l.method}`), "refund"],
+    spreadMinutes: cfg.spreadMinutes ?? 0,
+    spreadEnforcementNote:
+      "Advisory planning schedule only: live runner executes sequentially on operator invocation and does not sleep or run a background scheduler.",
+    privacyFirewall: evaluatePrivacyFirewall({
+      lines: ls,
+      depositAmount: cfg.depositAmount,
+      estimatedFees: fees,
+      feeBps: cfg.feeEstimate.bps,
+      publicRefundToPayer: true,
+      publicTreasuryFunding: true,
+      depositToFirstSpendMinutes: cfg.depositToFirstSpendMinutes ?? 0,
+      spreadMinutes: cfg.spreadMinutes ?? 0,
+      reusedPayerAddress: false,
+      unspentUtxoCount: 1,
+      decimals: cfg.tokenDecimals ?? 18,
+    }),
   };
 }
 

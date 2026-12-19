@@ -28,7 +28,7 @@ Tests: see `npm test` (txparse and events on real mainnet fixtures, decrypt, com
 
 ## Root check on mainnet (2026-12-18)
 
-`scripts/verify-root.ts` rebuilt the tree from all 1,337 `NewCommitment` events in `test/fixtures/hinkal-newcommitments-all-1337.jsonl` (blocks 112,880,948 to 139,968,208) plus 2 newer tail events read live (blocks 140,049,047 and 140,049,345), and compared it at block 140,053,520: computed root = on-chain `getRootHash()` = `0x2e827f4b47104e971486cb02e331adf7fef6b6af521c6955cd5484ef9657eec` on two endpoints (`bsc-rpc.publicnode.com`, `bsc-dataseed.binance.org`); `m_index` leaf count 1,339 on both. Earlier snapshot at block 140,039,538 matched 1,337 leaves (`0x01a72a7e...a791`, pinned in `test/merkle.test.ts`).
+`scripts/verify-root.ts` rebuilt the tree from all 1,337 `NewCommitment` events in `test/fixtures/hinkal-newcommitments-all-1337.jsonl` (blocks 112,880,948 to 139,968,208) plus 2 newer tail events read live (blocks 140,049,047 and 140,049,345), and compared it at block 140,053,520: computed root = on-chain `getRootHash()` = `0x02e827f4b47104e971486cb02e331adf7fef6b6af521c6955cd5484ef9657eec` on two endpoints (`bsc-rpc.publicnode.com`, `bsc-dataseed.binance.org`); `m_index` leaf count 1,339 on both. On 2026-12-19, full leaf-0 root verification was extended to 1,363 leaves at block 140,237,525 (`0x0927888b767711fe268bdbbdb0e824477f56f3d4517b53bc101c436f24f82232` on both `bsc.rpc.blxrbdn.com` and `bsc-dataseed.binance.org`), closing the 2026-12-18 mainnet audit with 0 warnings (`reportHash: 4aed045b...f1c`). Earlier snapshot at block 140,039,538 matched 1,337 leaves (`0x01a72a7e...a791`, pinned in `test/merkle.test.ts`).
 
 ## Mutation testing (Stryker, 2026-12-18)
 

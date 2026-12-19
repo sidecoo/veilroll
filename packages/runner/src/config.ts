@@ -44,6 +44,8 @@ export function parseConfig(raw: unknown): RunnerConfig {
     "journalPath",
     "manifestPath",
     "startBlock",
+    "spreadMinutes",
+    "depositToFirstSpendMinutes",
   ]);
   for (const k of Object.keys(o)) if (!known.has(k)) throw new ConfigError(`unknown setting "${k}"`);
   const lim = o.limits as Record<string, unknown> | undefined;
@@ -75,7 +77,17 @@ export function parseConfig(raw: unknown): RunnerConfig {
     journalPath: str(o.journalPath, "journalPath"),
     manifestPath: str(o.manifestPath, "manifestPath"),
     startBlock: int(o.startBlock, "startBlock", 0),
+    ...(o.spreadMinutes !== undefined ? { spreadMinutes: int(o.spreadMinutes, "spreadMinutes", 0) } : {}),
+    ...(o.depositToFirstSpendMinutes !== undefined
+      ? { depositToFirstSpendMinutes: int(o.depositToFirstSpendMinutes, "depositToFirstSpendMinutes", 0) }
+      : {}),
   };
+  if (cfg.spreadMinutes !== undefined && cfg.spreadMinutes > 1440) {
+    throw new ConfigError("spreadMinutes must be <= 1440");
+  }
+  if (cfg.depositToFirstSpendMinutes !== undefined && cfg.depositToFirstSpendMinutes > 10080) {
+    throw new ConfigError("depositToFirstSpendMinutes must be <= 10080");
+  }
   if (cfg.limits.perLineMax > cfg.limits.totalMax) throw new ConfigError("limits.perLineMax must be <= limits.totalMax");
   if (cfg.depositAmount > cfg.limits.totalMax) throw new ConfigError("depositAmount exceeds limits.totalMax");
   return cfg;

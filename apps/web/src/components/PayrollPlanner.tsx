@@ -1,13 +1,15 @@
 import { useMemo, useState } from "react";
+import { formatTokenAmount } from "@veilroll/core/src/index.js";
 import { DEFAULT_PAYROLL_CSV } from "../lib/auditor";
-import { formatTokenAmount } from "../lib/manifest";
 import {
   DEFAULT_PLANNER_SETTINGS,
+  MAINNET_DEMO_PLANNER_SETTINGS,
   evaluatePayrollPlan,
   type CrashScenario,
   type PlannerSettings,
 } from "../lib/planner";
-import { MAINNET_DRY_RUN_PROOF } from "../data/verifiedEvidence";
+import { MAINNET_AUDIT_BUNDLE_2026_12_18 } from "../data/mainnetProofBundle";
+import { LIVE_MAINNET_PROOF } from "../data/verifiedEvidence";
 
 const CRASH_SCENARIOS: { id: CrashScenario; label: string }[] = [
   { id: "clean", label: "Normal Completion" },
@@ -22,10 +24,12 @@ export function PayrollPlanner() {
   const [crash, setCrash] = useState<CrashScenario>("clean");
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [liveErrorAnnouncement, setLiveErrorAnnouncement] = useState("");
+  const [demoSelfAuditActive, setDemoSelfAuditActive] = useState(false);
 
   const plan = useMemo(() => evaluatePayrollPlan(csvText, settings, crash), [csvText, settings, crash]);
 
   const update = <K extends keyof PlannerSettings>(key: K, value: PlannerSettings[K]) => {
+    setDemoSelfAuditActive(false);
     setSettings((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -40,47 +44,196 @@ export function PayrollPlanner() {
     }
   };
 
+  const loadOwnMainnetDemoForFirewall = () => {
+    setCsvText(MAINNET_AUDIT_BUNDLE_2026_12_18.manifestCsv);
+    setSettings(MAINNET_DEMO_PLANNER_SETTINGS);
+    setDemoSelfAuditActive(true);
+  };
+
   return (
     <div className="panel-inner">
-      {/* Execution Boundary Banner */}
+      {/* Execution Boundary & Completed Mainnet Proof */}
       <section className="ledger-card" aria-labelledby="planner-heading">
         <div className="ledger-card-header">
           <div>
             <h2 id="planner-heading" className="ledger-card-title">
-              Payroll Planner &amp; Write-Ahead Dry-Run Console
+              Payer Pre-Flight Planner, Shallow-Pool Firewall &amp; Crash-Safe Runner
             </h2>
             <p className="ledger-card-subtitle">
-              Validates CSV syntax, per-line and journal-backed total caps, Hinkal&apos;s 6-UTXO input limit, and
-              crash-safe restart state transitions before any period is funded.
+              Validates RFC 4180 CSV syntax, per-line and journal-backed caps, Hinkal&apos;s 6-UTXO circuit limit, empirical
+              shallow-pool privacy leakages, and no-double-pay crash recovery before any period is funded.
             </p>
           </div>
-          <span className="stamp stamp-warn">SIMULATED / BROWSER PLANNER ONLY</span>
+          <span className="stamp stamp-warn">BROWSER PLANNER ONLY (NO SIGNING)</span>
         </div>
 
-        <div className="notice notice-warn">
-          <strong>Execution Boundary:</strong> This static web terminal is strictly for payroll planning and dry-run
-          inspection — it never holds private keys, never connects to Hinkal, and never broadcasts transactions. Live
-          BNB Chain mainnet signing is executed exclusively through the dual-armed{" "}
-          <span className="mono">veilroll</span> CLI (<span className="mono">VEILROLL_ARMED=1</span> +{" "}
-          <span className="mono">&quot;armed&quot;: true</span>).
-        </div>
-
-        {/* Pre-Submission Live Mainnet Evidence Slot */}
-        <div className="notice" style={{ marginBlockStart: "0.85rem" }}>
-          <strong>Mainnet End-to-End Evidence Slot (Hinkal Track Requirement):</strong>{" "}
-          <span className="stamp stamp-neutral" style={{ marginInline: "0.35rem" }}>
-            {MAINNET_DRY_RUN_PROOF.liveSingleTxSlot.status}
+        <div className="notice notice-pass" data-testid="mainnet-proof-completed-banner">
+          <strong>Live BSC Mainnet End-to-End Proof Completed ({LIVE_MAINNET_PROOF.period}):</strong>{" "}
+          <span className="stamp stamp-pass" style={{ marginInline: "0.35rem" }}>
+            {LIVE_MAINNET_PROOF.status}
           </span>{" "}
-          Unsigned mainnet dry-run deposit proof is verified ({MAINNET_DRY_RUN_PROOF.calldataBytes.toLocaleString()}{" "}
-          bytes <span className="mono">transact()</span> calldata to{" "}
-          <span className="mono">{MAINNET_DRY_RUN_PROOF.contract}</span>,{" "}
-          <span className="mono">signed: false, sent: false</span>). Pre-submission single mainnet end-to-end
-          transaction hash ({MAINNET_DRY_RUN_PROOF.liveSingleTxSlot.budgetCap}) will be recorded in{" "}
-          <span className="mono">evidence.json</span> once executed by ops.
+          Executed 4 real BSC Mainnet transactions via dual-armed CLI (<span className="mono">VEILROLL_ARMED=1</span> +{" "}
+          <span className="mono">generateProofRemotely: false</span>) and reconciled offline with{" "}
+          <strong>0 Hinkal API calls</strong>, <strong>0 wei delta</strong>, and{" "}
+          <strong>{LIVE_MAINNET_PROOF.rootCheckLeaves.toLocaleString()}-leaf on-chain Merkle root match</strong> at block{" "}
+          {LIVE_MAINNET_PROOF.rootCheckBlock.toLocaleString()}.{" "}
+          <span className="mono" style={{ fontSize: "0.78rem" }}>
+            {LIVE_MAINNET_PROOF.txs.map((t, i) => (
+              <span key={t.txHash}>
+                {i > 0 ? " · " : ""}
+                <a href={`https://bscscan.com/tx/${t.txHash}`} target="_blank" rel="noopener noreferrer">
+                  {t.txHash.slice(0, 10)}… ↗
+                </a>
+              </span>
+            ))}
+          </span>
         </div>
       </section>
 
-      {/* Cap & Guardrail Controls */}
+      {/* Data-Backed Shallow-Pool Privacy Firewall (No Fake 0-100 Score!) */}
+      <section className="ledger-card" aria-labelledby="firewall-heading">
+        <div className="ledger-card-header">
+          <div>
+            <h3 id="firewall-heading" className="ledger-card-title">
+              Data-Backed BSC Shallow-Pool Privacy Firewall (No Synthetic Scores)
+            </h3>
+            <p className="ledger-card-subtitle">
+              Evaluates concrete leakage surfaces against empirical BSC mainnet Hinkal pool data (400k-block study:{" "}
+              {plan.firewall.empiricalBaseline.totalTxs} txs, {plan.firewall.empiricalBaseline.avgLeavesPerDay} avg leaves/day).
+              Intentionally reports concrete observers &amp; mitigations instead of a misleading 0–100 score.
+            </p>
+          </div>
+          <div className="control-bar">
+            <span className={`stamp ${plan.firewall.highCount > 0 ? "stamp-fail" : "stamp-pass"}`} data-testid="firewall-high-count">
+              HIGH: {plan.firewall.highCount} · MED: {plan.firewall.mediumCount} · LOW: {plan.firewall.lowCount}
+            </span>
+          </div>
+        </div>
+
+        <div className="control-bar" style={{ marginBlockEnd: "0.9rem" }}>
+          <button
+            type="button"
+            className={demoSelfAuditActive ? "btn btn-danger-active" : "btn"}
+            data-testid="firewall-audit-own-demo"
+            onClick={loadOwnMainnetDemoForFirewall}
+          >
+            Audit Our Own 2026-12-18 Mainnet Demo (Self-Red-Flag)
+          </button>
+          <button
+            type="button"
+            className="btn btn-subtle"
+            onClick={() => {
+              setDemoSelfAuditActive(false);
+              setSettings((prev) => ({
+                ...prev,
+                publicRefundToPayer: false,
+                publicTreasuryFunding: false,
+                depositToFirstSpendMinutes: 1440,
+                spreadMinutes: 720,
+              }));
+            }}
+          >
+            Apply Hardened Timing &amp; Shielded-Surplus Profile
+          </button>
+        </div>
+
+        <div className="form-grid" style={{ marginBlockEnd: "1rem" }}>
+          <div className="field">
+            <label htmlFor="deposit-spend-delay">Deposit → First Spend Wait (min)</label>
+            <span className="field-hint">Empirical BSC 24h wait cuts ≤3 candidates from 100% → 18.8%</span>
+            <input
+              id="deposit-spend-delay"
+              type="number"
+              min={0}
+              max={10080}
+              value={settings.depositToFirstSpendMinutes}
+              onChange={(e) => update("depositToFirstSpendMinutes", Math.max(0, Number(e.target.value) || 0))}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="spread-minutes">Public Withdrawal Spread (min · Advisory)</label>
+            <span className="field-hint">Planning parameter only (runner CLI does not sleep/schedule automatically)</span>
+            <input
+              id="spread-minutes"
+              type="number"
+              min={0}
+              max={1440}
+              value={settings.spreadMinutes}
+              onChange={(e) => update("spreadMinutes", Math.max(0, Math.min(1440, Number(e.target.value) || 0)))}
+            />
+          </div>
+          <div className="field">
+            <label>
+              <input
+                type="checkbox"
+                style={{ width: "auto", marginInlineEnd: "0.45rem" }}
+                checked={settings.publicRefundToPayer}
+                onChange={(e) => update("publicRefundToPayer", e.target.checked)}
+              />
+              Public Refund to Deposit Address
+            </label>
+            <span className="field-hint">Uncheck if surplus stays shielded for next period</span>
+          </div>
+          <div className="field">
+            <label>
+              <input
+                type="checkbox"
+                style={{ width: "auto", marginInlineEnd: "0.45rem" }}
+                checked={settings.publicTreasuryFunding}
+                onChange={(e) => update("publicTreasuryFunding", e.target.checked)}
+              />
+              Public Treasury → Period Wallet Funding
+            </label>
+            <span className="field-hint">True for standard public EOA funding</span>
+          </div>
+        </div>
+
+        <div tabIndex={0} role="region" aria-labelledby="firewall-table-caption" className="table-wrapper">
+          <table className="data-table">
+            <caption id="firewall-table-caption">
+              Active Privacy Firewall Findings ({plan.firewall.findings.length})
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Severity / Rule</th>
+                <th scope="col">What Leaks &amp; Observer</th>
+                <th scope="col">BSC Mainnet Empirical Basis &amp; Mitigation</th>
+              </tr>
+            </thead>
+            <tbody>
+              {plan.firewall.findings.map((f) => (
+                <tr key={f.code} className={f.severity === "HIGH" ? "row-fail" : f.severity === "MEDIUM" ? "row-warn" : undefined}>
+                  <th scope="row">
+                    <span className={`stamp ${f.severity === "HIGH" ? "stamp-fail" : f.severity === "MEDIUM" ? "stamp-warn" : "stamp-neutral"}`}>
+                      {f.severity}
+                    </span>
+                    <div className="mono" style={{ fontSize: "0.74rem", marginTop: "0.3rem" }}>
+                      {f.code}
+                    </div>
+                  </th>
+                  <td data-label="What Leaks">
+                    <strong>{f.title}</strong>
+                    <div style={{ fontSize: "0.82rem", marginTop: "0.2rem" }}>
+                      <strong>Leaks:</strong> {f.leaks}
+                    </div>
+                    <div style={{ fontSize: "0.78rem", color: "var(--ink-secondary)" }}>
+                      <strong>Visible to:</strong> {f.visibleTo}
+                    </div>
+                  </td>
+                  <td data-label="Evidence & Mitigation">
+                    <div style={{ fontSize: "0.82rem" }}>{f.evidence}</div>
+                    <div style={{ fontSize: "0.8rem", color: "var(--accent)", marginTop: "0.25rem" }}>
+                      <strong>Mitigation:</strong> {f.mitigation}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Budget Caps & 6-UTXO Guardrail Controls */}
       <section className="ledger-card" aria-labelledby="caps-heading">
         <div className="ledger-card-header">
           <div>
@@ -114,17 +267,9 @@ export function PayrollPlanner() {
               pattern="^\d+(\.\d{1,18})?$"
               value={settings.perLineMaxUsdt}
               aria-invalid={isFieldInvalid("per-line-max", settings.perLineMaxUsdt) ? "true" : "false"}
-              aria-describedby={
-                isFieldInvalid("per-line-max", settings.perLineMaxUsdt)
-                  ? "per-line-hint per-line-error"
-                  : "per-line-hint"
-              }
               onBlur={() => handleDecimalBlur("per-line-max", "Per-Line Cap", settings.perLineMaxUsdt)}
               onChange={(e) => update("perLineMaxUsdt", e.target.value)}
             />
-            <span id="per-line-error" className="field-error">
-              Error: Enter a positive decimal USDT amount.
-            </span>
           </div>
 
           <div className="field">
@@ -140,17 +285,9 @@ export function PayrollPlanner() {
               pattern="^\d+(\.\d{1,18})?$"
               value={settings.totalMaxUsdt}
               aria-invalid={isFieldInvalid("total-max", settings.totalMaxUsdt) ? "true" : "false"}
-              aria-describedby={
-                isFieldInvalid("total-max", settings.totalMaxUsdt)
-                  ? "total-max-hint total-max-error"
-                  : "total-max-hint"
-              }
               onBlur={() => handleDecimalBlur("total-max", "Period Total Cap", settings.totalMaxUsdt)}
               onChange={(e) => update("totalMaxUsdt", e.target.value)}
             />
-            <span id="total-max-error" className="field-error">
-              Error: Enter a positive decimal USDT amount.
-            </span>
           </div>
 
           <div className="field">
@@ -166,17 +303,9 @@ export function PayrollPlanner() {
               pattern="^\d+(\.\d{1,18})?$"
               value={settings.depositUsdt}
               aria-invalid={isFieldInvalid("deposit-amt", settings.depositUsdt) ? "true" : "false"}
-              aria-describedby={
-                isFieldInvalid("deposit-amt", settings.depositUsdt)
-                  ? "deposit-hint deposit-error"
-                  : "deposit-hint"
-              }
               onBlur={() => handleDecimalBlur("deposit-amt", "Shielded Deposit Amount", settings.depositUsdt)}
               onChange={(e) => update("depositUsdt", e.target.value)}
             />
-            <span id="deposit-error" className="field-error">
-              Error: Enter a positive decimal USDT amount.
-            </span>
           </div>
 
           <div className="field">
@@ -191,7 +320,6 @@ export function PayrollPlanner() {
               max={12}
               value={settings.unspentUtxoCount}
               aria-invalid={settings.unspentUtxoCount > 6 ? "true" : "false"}
-              aria-describedby="utxo-hint"
               onChange={(e) => update("unspentUtxoCount", Math.max(1, Number(e.target.value) || 1))}
             />
           </div>
@@ -209,43 +337,26 @@ export function PayrollPlanner() {
               pattern="^\d+(\.\d{1,18})?$"
               value={settings.priorJournalCommittedUsdt}
               aria-invalid={isFieldInvalid("prior-journal", settings.priorJournalCommittedUsdt) ? "true" : "false"}
-              aria-describedby={
-                isFieldInvalid("prior-journal", settings.priorJournalCommittedUsdt)
-                  ? "prior-hint prior-error"
-                  : "prior-hint"
-              }
               onBlur={() =>
                 handleDecimalBlur("prior-journal", "Prior Journal Committed", settings.priorJournalCommittedUsdt)
               }
               onChange={(e) => update("priorJournalCommittedUsdt", e.target.value)}
             />
-            <span id="prior-error" className="field-error">
-              Error: Enter 0 or a decimal USDT amount.
-            </span>
           </div>
         </form>
 
         <div className="control-bar" style={{ marginBlockStart: "0.9rem" }}>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => update("unspentUtxoCount", 8)}
-            data-testid="trigger-utxo-guard"
-          >
+          <button type="button" className="btn" onClick={() => update("unspentUtxoCount", 8)} data-testid="trigger-utxo-guard">
             Test 6-UTXO Limit (8 notes)
           </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => update("priorJournalCommittedUsdt", "1500")}
-            data-testid="trigger-journal-cap"
-          >
+          <button type="button" className="btn" onClick={() => update("priorJournalCommittedUsdt", "1500")} data-testid="trigger-journal-cap">
             Test Resend Total-Cap Bypass (+1,500 prior)
           </button>
           <button
             type="button"
             className="btn btn-subtle"
             onClick={() => {
+              setDemoSelfAuditActive(false);
               setSettings(DEFAULT_PLANNER_SETTINGS);
               setCsvText(DEFAULT_PAYROLL_CSV);
             }}
@@ -273,7 +384,7 @@ export function PayrollPlanner() {
             <span className="metric-value" style={{ color: plan.headroom < 0n ? "var(--fail)" : "var(--pass)" }}>
               {formatTokenAmount(plan.headroom)} USDT
             </span>
-            <span className="metric-note">Refunded to period wallet at close</span>
+            <span className="metric-note">Surplus after lines, fees &amp; reserve</span>
           </div>
           <div className="metric-box">
             <span className="metric-label">6-UTXO &amp; Journal Guard</span>
@@ -281,11 +392,7 @@ export function PayrollPlanner() {
               className="metric-value"
               style={{ color: plan.utxoGuardTriggered || plan.journalCapTriggered ? "var(--fail)" : "var(--pass)" }}
             >
-              {plan.utxoGuardTriggered
-                ? "CONSOLIDATE"
-                : plan.journalCapTriggered
-                  ? "CAP BLOCKED"
-                  : "CLEAR"}
+              {plan.utxoGuardTriggered ? "CONSOLIDATE" : plan.journalCapTriggered ? "CAP BLOCKED" : "CLEAR"}
             </span>
             <span className="metric-note">Checked before any intent is written</span>
           </div>
@@ -303,16 +410,6 @@ export function PayrollPlanner() {
             </ul>
           </div>
         )}
-
-        <details style={{ marginBlockStart: "1rem" }}>
-          <summary style={{ cursor: "pointer", fontWeight: 700, fontSize: "0.88rem", color: "var(--accent)" }}>
-            Edit Draft Payroll CSV
-          </summary>
-          <div className="field" style={{ marginBlockStart: "0.75rem" }}>
-            <label htmlFor="planner-csv">Payroll CSV Input</label>
-            <textarea id="planner-csv" value={csvText} onChange={(e) => setCsvText(e.target.value)} />
-          </div>
-        </details>
       </section>
 
       {/* Write-Ahead Intent Journal & Crash Recovery State Machine */}
@@ -323,15 +420,13 @@ export function PayrollPlanner() {
               Write-Ahead Intent Journal &amp; No-Double-Pay Recovery Machine
             </h3>
             <p className="ledger-card-subtitle">
-              Every spend fsyncs an <span className="mono">intent</span> with its input nullifiers before broadcast. On
-              crash restart, any unresolved intent either recovers from on-chain <span className="mono">Nullified</span>{" "}
-              logs or halts in <span className="mono">unknown</span> — never auto-resending.
+              Every spend fsyncs an <span className="mono">intent</span> before broadcast. On crash restart, unresolved
+              intents either recover from BSC <span className="mono">Nullified</span> logs or halt in{" "}
+              <span className="mono">unknown</span> — never auto-resending.
             </p>
           </div>
           <span
-            className={`stamp ${
-              plan.recoveryState.state === "unknown" ? "stamp-warn" : "stamp-pass"
-            }`}
+            className={`stamp ${plan.recoveryState.state === "unknown" ? "stamp-warn" : "stamp-pass"}`}
             data-testid="recovery-state-badge"
           >
             STATE: {plan.recoveryState.state.toUpperCase()}
@@ -361,11 +456,7 @@ export function PayrollPlanner() {
             <pre className="code-block">{plan.journalPreview.join("\n")}</pre>
           </div>
 
-          <div
-            className={`notice ${
-              plan.recoveryState.state === "unknown" ? "notice-warn" : "notice-pass"
-            }`}
-          >
+          <div className={`notice ${plan.recoveryState.state === "unknown" ? "notice-warn" : "notice-pass"}`}>
             <div>
               <strong>Step {plan.recoveryState.stepId}</strong> — Auto-Resend:{" "}
               <span className="mono">DISABLED (false)</span>

@@ -1,11 +1,13 @@
 import {
   USDT_BSC,
   buildManifestRoot,
+  evaluatePrivacyFirewall,
   formatTokenAmount,
   parseAmount,
   parseManifestCsv,
   type ManifestLine,
-} from "./manifest";
+  type PrivacyFirewallReport,
+} from "@veilroll/core/src/index.js";
 
 export interface PlannerSettings {
   period: string;
@@ -17,6 +19,11 @@ export interface PlannerSettings {
   refundReserveUsdt: string;
   unspentUtxoCount: number;
   priorJournalCommittedUsdt: string;
+  publicRefundToPayer: boolean;
+  publicTreasuryFunding: boolean;
+  depositToFirstSpendMinutes: number;
+  spreadMinutes: number;
+  reusedPayerAddress: boolean;
 }
 
 export type CrashScenario =
@@ -38,6 +45,7 @@ export interface PlannerEvaluation {
   utxoGuardTriggered: boolean;
   journalCapTriggered: boolean;
   journalPreview: string[];
+  firewall: PrivacyFirewallReport;
   recoveryState: {
     stepId: string;
     state: "paid" | "recovered" | "unknown";
@@ -57,6 +65,29 @@ export const DEFAULT_PLANNER_SETTINGS: PlannerSettings = {
   refundReserveUsdt: "1",
   unspentUtxoCount: 3,
   priorJournalCommittedUsdt: "0",
+  publicRefundToPayer: true,
+  publicTreasuryFunding: true,
+  depositToFirstSpendMinutes: 1,
+  spreadMinutes: 0,
+  reusedPayerAddress: false,
+};
+
+/** Exact settings of our own 2026-12-18 BSC mainnet proof — lets the Firewall honestly self-flag our own demo! */
+export const MAINNET_DEMO_PLANNER_SETTINGS: PlannerSettings = {
+  period: "2026-12-18-mainnet-proof",
+  perLineMaxUsdt: "1",
+  totalMaxUsdt: "2.5",
+  depositUsdt: "2",
+  flatFeeUsdt: "0.0205",
+  feeBps: 25,
+  refundReserveUsdt: "0.05",
+  unspentUtxoCount: 1,
+  priorJournalCommittedUsdt: "0",
+  publicRefundToPayer: true,
+  publicTreasuryFunding: true,
+  depositToFirstSpendMinutes: 1, // 125 BSC blocks (~56s) between deposit 140,090,452 and spend 140,090,577
+  spreadMinutes: 0,
+  reusedPayerAddress: false,
 };
 
 export function evaluatePayrollPlan(
@@ -137,6 +168,20 @@ export function evaluatePayrollPlan(
     );
   }
 
+  const firewall = evaluatePrivacyFirewall({
+    lines,
+    depositAmount,
+    estimatedFees,
+    feeBps: settings.feeBps,
+    publicRefundToPayer: settings.publicRefundToPayer,
+    publicTreasuryFunding: settings.publicTreasuryFunding,
+    depositToFirstSpendMinutes: settings.depositToFirstSpendMinutes,
+    spreadMinutes: settings.spreadMinutes,
+    reusedPayerAddress: settings.reusedPayerAddress,
+    unspentUtxoCount: settings.unspentUtxoCount,
+    decimals: 18,
+  });
+
   const targetLine = lines[1] ?? lines[0];
   const stepLabel = targetLine ? `line:${targetLine.lineId}` : "line:PAY-02";
   const amountStr = targetLine ? targetLine.amount.toString() : "1850000000000000000000";
@@ -149,7 +194,7 @@ export function evaluatePayrollPlan(
     inputsCount: Math.min(settings.unspentUtxoCount, 6),
     attempt: 1,
     fsync: true,
-    ts: "2026-12-18T12:40:00.000Z",
+    ts: "2026-12-18T15:39:28.000Z",
   });
 
   const journalPreview: string[] = [intentRecord];
@@ -161,11 +206,11 @@ export function evaluatePayrollPlan(
         t: "result",
         step: { kind: "line", id: targetLine?.lineId ?? "PAY-02" },
         attempt: 1,
-        txHash: "0x72d9e4f1a0b3c5d7e9f1a2b4c6d8e0f2a4b6c8d0e2f4a6b8c0d2e4f6a8b01022",
-        block: 139955890,
+        txHash: "0xad37a5943957863fbc88f1625c0f44b82c4ab6a7259b33127f014f8e5506ce3d",
+        block: 140090577,
         success: true,
         effectVerified: true,
-        ts: "2026-12-18T12:40:28.000Z",
+        ts: "2026-12-18T15:39:52.000Z",
       }),
     );
     recoveryState = {
@@ -189,11 +234,11 @@ export function evaluatePayrollPlan(
         t: "result",
         step: { kind: "line", id: targetLine?.lineId ?? "PAY-02" },
         attempt: 1,
-        txHash: "0x72d9e4f1a0b3c5d7e9f1a2b4c6d8e0f2a4b6c8d0e2f4a6b8c0d2e4f6a8b01022",
-        block: 0,
+        txHash: "0xad37a5943957863fbc88f1625c0f44b82c4ab6a7259b33127f014f8e5506ce3d",
+        block: 140090577,
         success: true,
         recovered: true,
-        ts: "2026-12-18T12:42:11.000Z",
+        ts: "2026-12-18T15:40:11.000Z",
       }),
     );
     recoveryState = {
@@ -227,6 +272,7 @@ export function evaluatePayrollPlan(
     utxoGuardTriggered,
     journalCapTriggered,
     journalPreview,
+    firewall,
     recoveryState,
   };
 }

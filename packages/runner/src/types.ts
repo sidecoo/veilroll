@@ -27,6 +27,10 @@ export interface RunnerConfig {
   manifestPath: string;
   /** First block to scan for the account's notes (the payer wallet's creation block). */
   startBlock: number;
+  /** Optional advisory delay (minutes, 0..1440) for spreading public withdrawals (planning & firewall only). */
+  spreadMinutes?: number;
+  /** Optional planned wait (minutes, 0..10080) between shielding deposit and first spend (planning & firewall only). */
+  depositToFirstSpendMinutes?: number;
 }
 
 export interface NoteRef {

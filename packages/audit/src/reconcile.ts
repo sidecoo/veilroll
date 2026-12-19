@@ -1,10 +1,9 @@
-import { createHash } from "node:crypto";
 import { recomputeOutputCommitment } from "./commitment.js";
 import { verifyStealthAddress, type AccountNote, type SpendingPublicKey } from "./decrypt.js";
 import type { ManifestLine } from "./manifest.js";
 import { initCrypto } from "./sdk.js";
 import type { ParsedHinkalTx } from "./txparse.js";
-import { canonicalJson, sameAddr } from "./util.js";
+import { canonicalJson, sameAddr, sha256Hex } from "./util.js";
 
 export type LineVerdict = "PASS" | "FAIL" | "UNVERIFIED_RECIPIENT" | "INCOMPLETE";
 export type ReportStatus = "PASS" | "FAIL" | "UNVERIFIED" | "INCOMPLETE";
@@ -149,7 +148,7 @@ export async function reconcile(input: ReconcileInput): Promise<ReconcileReport>
       txs: txList,
       coverage: input.coverage,
     };
-    const reportHash = createHash("sha256").update(canonicalJson(body)).digest("hex");
+    const reportHash = sha256Hex(canonicalJson(body));
     return { ...body, reportHash };
   };
   const allLines = (v: LineVerdict, why: string[]): LineResult[] =>

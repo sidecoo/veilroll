@@ -20,6 +20,16 @@ describe("the auditor never talks to Hinkal", () => {
       .replace(/\/\/.*$/gm, "");
     expect(auditLive, "audit-live.ts").not.toMatch(/prepare(Ethers|Wagmi|Tron|Solana)Hinkal|providers\/|enclave|relayer\/|snapshot|monitor|API\//i);
     expect(auditLive, "audit-live.ts").not.toMatch(/VEILROLL_KEY_FILE|privateKey|new\s+Wallet\b/i);
+    expect(auditLive, "audit-live.ts").toMatch(/redactText/);
+  });
+
+  it("audit-live canary redaction strips hex and decimal key variants cleanly", () => {
+    const auditLiveSrc = readFileSync(path.join(here, "../scripts/audit-live.ts"), "utf8");
+    expect(auditLiveSrc).toContain("registerSecretVariants");
+    expect(auditLiveSrc).toContain("[REDACTED]");
+    // Verify decrypt.ts does not echo invalid spendingPublicKey coordinate text
+    const decryptSrc = readFileSync(path.join(here, "../src/decrypt.ts"), "utf8");
+    expect(decryptSrc).not.toMatch(/invalid spendingPublicKey coordinate:\s*\$\{/);
   });
 
   describe("runtime", () => {

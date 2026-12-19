@@ -7,6 +7,7 @@ export default defineConfig({
   resolve: {
     alias: {
       "@repo-root": path.resolve(__dirname, "../.."),
+      "@veilroll/core": path.resolve(__dirname, "../../packages/core"),
     },
   },
   server: {
@@ -20,10 +21,17 @@ export default defineConfig({
     outDir: "dist",
     rollupOptions: {
       output: {
-        manualChunks: {
-          "vendor-react": ["react", "react-dom"],
-          "vendor-ethers": ["ethers"],
-          "vendor-poseidon": ["poseidon-lite"],
+        manualChunks(id: string) {
+          if (id.includes("node_modules/react") || id.includes("node_modules/react-dom") || id.includes("node_modules/scheduler")) {
+            return "vendor-react";
+          }
+          if (id.includes("node_modules/ethers") || id.includes("node_modules/@noble") || id.includes("node_modules/aes-js")) {
+            return "vendor-ethers";
+          }
+          if (id.includes("node_modules/poseidon-lite") || id.includes("node_modules/@zk-kit")) {
+            return "vendor-poseidon";
+          }
+          return undefined;
         },
       },
     },

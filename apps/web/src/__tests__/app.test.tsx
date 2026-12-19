@@ -106,15 +106,17 @@ describe("Merkle Root Evidence & Poseidon Tree Alignment", () => {
     expect(computePoseidonMerkleRoot([5n])).toBe(5n);
   });
 
-  it("aligns 1,339-leaf BSC mainnet Merkle root across both public RPC endpoints", () => {
-    expect(MERKLE_ROOT_PROOF.totalLeaves).toBe(1339);
+  it("aligns 1,363-leaf BSC mainnet Merkle root (padded 64 hex) across both public RPC endpoints", () => {
+    expect(MERKLE_ROOT_PROOF.totalLeaves).toBe(1363);
+    expect(MERKLE_ROOT_PROOF.computedRoot).toMatch(/^0x[0-9a-f]{64}$/);
     expect(MERKLE_ROOT_PROOF.computedRoot).toBe(
-      "0x2e827f4b47104e971486cb02e331adf7fef6b6af521c6955cd5484ef9657eec",
+      "0x0927888b767711fe268bdbbdb0e824477f56f3d4517b53bc101c436f24f82232",
     );
+    expect(MERKLE_ROOT_PROOF.earlier1339Snapshot.root).toMatch(/^0x[0-9a-f]{64}$/);
     expect(MERKLE_ROOT_PROOF.endpoints).toHaveLength(2);
     for (const ep of MERKLE_ROOT_PROOF.endpoints) {
       expect(ep.onChainRoot).toBe(MERKLE_ROOT_PROOF.computedRoot);
-      expect(ep.mIndexLeaves).toBe(1339);
+      expect(ep.mIndexLeaves).toBe(1363);
       expect(ep.match).toBe(true);
     }
     expect(MERKLE_ROOT_PROOF.pinnedSnapshot1337.leaves).toBe(1337);
@@ -157,14 +159,21 @@ describe("Payroll Planner Guardrails & Crash Recovery", () => {
   });
 });
 
-describe("UI Modules Rendering & Interactive Workflows", () => {
-  it("renders all 4 modules, reacts to all 5 cheat buttons, and makes zero HTTP calls", () => {
+describe("Role-Based 4-Tab UI Rendering & Interactive Workflows", () => {
+  it("renders all 4 role tabs, verifies real BSC mainnet bundle + L001 slip + 5 cheats + self-red-flagging firewall with zero HTTP calls", () => {
     render(<App />);
 
-    // Module 1: Offline Auditor Workbench
+    // Tab 01: Auditor — defaults to real 2026-12-18 BSC mainnet 3-tier raw-receipt verification
     expect(screen.getByTestId("zero-hinkal-badge")).toHaveTextContent(/Zero calls to api\.hinkal\.io \/ enclave/i);
-    expect(screen.getByTestId("audit-verdict")).toHaveTextContent("PASS");
+    expect(screen.getByTestId("tier1-status")).toHaveTextContent(/BROWSER CRYPTO VERIFIED/i);
+    expect(screen.getByTestId("tier2-status")).toHaveTextContent(/4 BSC MAINNET ANCHORS/i);
+    expect(screen.getByTestId("tier3-status")).toHaveTextContent(/ATTESTED_BY_CLI_AUDITOR/i);
+    expect(screen.getByTestId("mainnet-line-L001")).toBeInTheDocument();
+    expect(screen.getByTestId("mainnet-line-L002")).toBeInTheDocument();
 
+    // Switch to 5-Cheat Tamper Lab and verify all 5 cheat injections return FAIL
+    fireEvent.click(screen.getByTestId("mode-tamper-lab"));
+    expect(screen.getByTestId("audit-verdict")).toHaveTextContent("PASS");
     const uiCheats: { id: CheatId; lineId?: string }[] = [
       { id: "missing_payout", lineId: "PAY-03" },
       { id: "duplicate_payment", lineId: "PAY-03" },
@@ -180,35 +189,44 @@ describe("UI Modules Rendering & Interactive Workflows", () => {
       }
     }
 
-    // Module 2: Payroll Planner & Dry-Run Console
-    fireEvent.click(screen.getByRole("tab", { name: /Payroll Planner/i }));
+    // Tab 02: Contractor — Real BSC Mainnet L001 Proof of Payment + v2 padded + tamper detection
+    fireEvent.click(screen.getByRole("tab", { name: /Contractor/i }));
+    expect(screen.getByTestId("slip-verdict")).toHaveTextContent(/VERIFIED ON-CHAIN PRIVATE PAYMENT/i);
+    fireEvent.click(screen.getByTestId("slip-tamper-tamper_amount"));
+    expect(screen.getByTestId("slip-verdict")).toHaveTextContent(/PROOF FAILED/i);
+    fireEvent.click(screen.getByTestId("slip-preset-v2"));
+    expect(screen.getByTestId("slip-verdict")).toHaveTextContent(/VERIFIED ON-CHAIN PRIVATE PAYMENT/i);
+
+    // Tab 03: Payer — Completed Mainnet Proof banner (no PENDING_LIVE_MAINNET_RUN) + Firewall self-red-flag + Guardrails
+    fireEvent.click(screen.getByRole("tab", { name: /Payer/i }));
+    expect(screen.getByTestId("mainnet-proof-completed-banner")).toHaveTextContent(/COMPLETED_AND_RECONCILED/i);
+    expect(screen.queryByText(/PENDING_LIVE_MAINNET_RUN/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("firewall-audit-own-demo"));
+    expect(screen.getByTestId("firewall-high-count")).toHaveTextContent(/HIGH: [45]/);
     expect(screen.getByTestId("planner-status")).toHaveTextContent("PRE-FLIGHT OK");
     fireEvent.click(screen.getByTestId("trigger-utxo-guard"));
     expect(screen.getByTestId("planner-status")).toHaveTextContent("BLOCKED BY GUARDRAIL");
     fireEvent.click(screen.getByTestId("crash-crash_before_send"));
     expect(screen.getByTestId("recovery-state-badge")).toHaveTextContent("STATE: UNKNOWN");
 
-    // Module 3: Visibility & Trust Boundary
-    fireEvent.click(screen.getByRole("tab", { name: /Visibility/i }));
+    // Tab 04: Public & Evidence — Visibility matrix + Shallow-Pool empirical table + Stryker + Evidence
+    fireEvent.click(screen.getByRole("tab", { name: /Public/i }));
     expect(screen.getByTestId("visibility-matrix")).toBeInTheDocument();
-    expect(screen.getByText(/10,052/)).toBeInTheDocument();
-    expect(screen.getByText(/992/)).toBeInTheDocument();
+    expect(screen.getAllByText(/10,052/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/992/).length).toBeGreaterThanOrEqual(1);
     fireEvent.click(screen.getByTestId("actor-hinkal-enclave"));
     expect(screen.getByTestId("actor-summary")).toHaveTextContent(/ENCLAVE_PUBKEY/i);
-
-    // Module 4: Evidence & Mutation Audit
-    fireEvent.click(screen.getByRole("tab", { name: /Evidence/i }));
     expect(screen.getByTestId("mutation-score-badge")).toHaveTextContent("STRYKER 94.86%");
     expect(screen.getByTestId("evidence-count")).toHaveTextContent(String(EVIDENCE_ITEMS.length));
-    expect(screen.getByText(/212 \/ 212/)).toBeInTheDocument();
-    expect(screen.getAllByText(/3,364 bytes/).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText(/226 \/ 226/)).toBeInTheDocument();
 
-    // Keyboard tab navigation (ArrowLeft returns to Visibility tab)
-    fireEvent.keyDown(screen.getByRole("tab", { name: /Evidence/i }), { key: "ArrowLeft" });
-    expect(screen.getByRole("tab", { name: /Visibility/i })).toHaveAttribute("aria-selected", "true");
+    // Keyboard tab navigation (ArrowLeft from Public returns to Payer)
+    fireEvent.keyDown(screen.getByRole("tab", { name: /Public/i }), { key: "ArrowLeft" });
+    expect(screen.getByRole("tab", { name: /Payer/i })).toHaveAttribute("aria-selected", "true");
 
-    // Repository link present in footer
-    expect(screen.getByTestId("repo-link")).toHaveAttribute("href", "https://github.com/boowenchen/veilroll");
+    // Unified brand repository link (sidecoo/veilroll)
+    expect(screen.getByTestId("repo-link")).toHaveAttribute("href", "https://github.com/sidecoo/veilroll");
+    expect(screen.getByTestId("repo-link-header")).toHaveAttribute("href", "https://github.com/sidecoo/veilroll");
 
     // Zero outbound network requests across the entire session
     expect(fetchCalls).toEqual([]);
@@ -237,11 +255,18 @@ describe("Security, Zero-CDN, Zero-AI-Footprint & Evidence Ref Integrity", () =>
 
     const forbiddenCdn = /fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr|unpkg\.com|cdnjs\.cloudflare|googletagmanager/i;
     const forbiddenAi = /Co-Authored-By:|generated by (claude|gpt|gemini|ai)|built with (claude|chatgpt|ai)/i;
+    const forbiddenCryptoDup = /\bposeidon4\s*\(|keccak256\s*\(\s*coder\.encode\s*\(/;
+    const forbiddenXss = /dangerouslySetInnerHTML/;
 
     for (const file of scanFiles) {
       const content = readFileSync(file, "utf8");
       expect(content, file).not.toMatch(forbiddenCdn);
       expect(content, file).not.toMatch(forbiddenAi);
+      expect(content, file).not.toMatch(forbiddenXss);
+      expect(content, file).not.toMatch(/boowenchen\/veilroll/i);
+      if (file.endsWith(".ts") || file.endsWith(".tsx")) {
+        expect(content, `duplicate crypto in ${file}`).not.toMatch(forbiddenCryptoDup);
+      }
     }
   });
 
@@ -265,7 +290,7 @@ describe("Security, Zero-CDN, Zero-AI-Footprint & Evidence Ref Integrity", () =>
   });
 
   it("VR-06: manifest leafHash and root change when payee label is modified", () => {
-    const lines = parseManifestCsv(DEFAULT_PAYROLL_CSV);
+    const lines = parseManifestCsv(DEFAULT_PAYROLL_CSV, { [USDT_BSC]: 18 });
     const root1 = buildManifestRoot(lines);
     const tampered = lines.map((l, i) => (i === 0 ? { ...l, payee: "Impersonated Contractor" } : l));
     expect(buildManifestRoot(tampered)).not.toBe(root1);
@@ -275,7 +300,7 @@ describe("Security, Zero-CDN, Zero-AI-Footprint & Evidence Ref Integrity", () =>
     const parts = PRIVATE_ADDR_1.split(",");
     const padded = ["0x00" + parts[0]!.slice(2), parts[1], parts[2], parts[3], parts[4], parts[5]].join(",");
     const aliased = ["0x" + (BigInt(parts[0]!) + BN254_FIELD_PRIME).toString(16), parts[1], parts[2], parts[3], parts[4], parts[5]].join(",");
-    expect(() => parsePrivateAddress(aliased)).toThrow(ManifestError);
+    expect(() => parsePrivateAddress(aliased)).toThrow(/BN254_FIELD_PRIME/);
     expect(() => parseAmount(BN254_FIELD_PRIME.toString(), 0)).toThrow(ManifestError);
 
     const head = "seq,lineId,payee,method,address,token,amount,memo,salt\n";
@@ -285,10 +310,10 @@ describe("Security, Zero-CDN, Zero-AI-Footprint & Evidence Ref Integrity", () =>
       head +
       `1,L1,p1,private,"${PRIVATE_ADDR_1}",${USDT_BSC},10,,${s1}\n` +
       `2,L2,p2,private,"${padded}",${USDT_BSC},10,,${s2}\n`;
-    expect(() => parseManifestCsv(dupCsv)).toThrow(/duplicate address/);
+    expect(() => parseManifestCsv(dupCsv, { [USDT_BSC]: 18 })).toThrow(/duplicate address/);
 
     const spaceCsv = head + ` 1 ,L1,p1,public,0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1,${USDT_BSC},10,,${s1}\n`;
-    expect(() => parseManifestCsv(spaceCsv)).toThrow(/bad seq/);
+    expect(() => parseManifestCsv(spaceCsv, { [USDT_BSC]: 18 })).toThrow(/bad seq/);
   });
 
   it("VR-06/VR-07 parity: web parseManifestCsv canonicalises private stealth to 64 lowercase hex", () => {

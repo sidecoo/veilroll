@@ -23,7 +23,7 @@ export function parseSpendingPublicKey(raw: string): SpendingPublicKey {
   const parts = raw.split(",").map((s) => s.trim());
   if (parts.length !== 2) throw new Error("spendingPublicKey must have 2 comma-separated coordinates (x,y)");
   const parseCoord = (s: string): bigint => {
-    if (!/^(0x[0-9a-fA-F]+|[0-9]+)$/.test(s)) throw new Error(`invalid spendingPublicKey coordinate: ${s}`);
+    if (!/^(0x[0-9a-fA-F]+|[0-9]+)$/.test(s)) throw new Error("invalid spendingPublicKey coordinate format");
     const v = BigInt(s);
     if (v < 0n || v >= BN254_FIELD_PRIME) throw new Error("spendingPublicKey coordinate out of BN254 field range");
     return v;

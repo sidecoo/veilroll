@@ -27,13 +27,13 @@ export function EvidenceAuditPage() {
 
         <div className="metric-grid">
           <div className="metric-box">
-            <span className="metric-label">Core Engine Tests</span>
+            <span className="metric-label">Backend Engine Tests</span>
             <span className="metric-value">
-              {CORE_TEST_SUMMARY.coreTotal} / {CORE_TEST_SUMMARY.coreTotal}
+              {CORE_TEST_SUMMARY.backendTotal} / {CORE_TEST_SUMMARY.backendTotal}
             </span>
             <span className="metric-note">
-              audit {CORE_TEST_SUMMARY.auditTests} ({CORE_TEST_SUMMARY.auditFiles} files) + runner{" "}
-              {CORE_TEST_SUMMARY.runnerTests} ({CORE_TEST_SUMMARY.runnerFiles} files)
+              core {CORE_TEST_SUMMARY.coreTests} + audit {CORE_TEST_SUMMARY.auditTests} + runner{" "}
+              {CORE_TEST_SUMMARY.runnerTests} + mcp {CORE_TEST_SUMMARY.mcpTests}
             </span>
           </div>
           <div className="metric-box">

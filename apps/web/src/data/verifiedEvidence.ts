@@ -1,5 +1,6 @@
 import rawVisibility from "@repo-root/visibility.json";
 import rawEvidence from "@repo-root/evidence.json";
+import { LIVE_ROOT_CHECK_VERIFIED } from "./mainnetProofBundle";
 
 export interface VisibilityFact {
   fact: string;
@@ -24,38 +25,85 @@ export interface EvidenceEntry {
 export const VISIBILITY_DATA = rawVisibility as VisibilityData;
 export const EVIDENCE_ITEMS = rawEvidence as EvidenceEntry[];
 
+export const REPO_URL = "https://github.com/sidecoo/veilroll";
+export const DEMO_VIDEO_URL = "https://youtu.be/StwZE6zUZnw";
+
+/** Padded 64-hex-digit Poseidon roots verified against on-chain getRootHash() / m_index() across 2 BSC RPCs. */
 export const MERKLE_ROOT_PROOF = {
   contract: "0x7cb60446d7635C68EDf1c568cac74A1f98c1Cfa4",
   chain: "BNB Smart Chain Mainnet (chainId 56)",
-  blockNumber: 140_053_520,
-  totalLeaves: 1339,
+  blockNumber: LIVE_ROOT_CHECK_VERIFIED.blockNumber,
+  totalLeaves: LIVE_ROOT_CHECK_VERIFIED.leafCount,
   historicalLeaves: 1337,
   historicalBlockRange: "112,880,948 – 139,968,208",
-  tailLeaves: 2,
-  tailBlocks: [140_049_047, 140_049_345],
-  computedRoot: "0x2e827f4b47104e971486cb02e331adf7fef6b6af521c6955cd5484ef9657eec",
-  shortRoot: "0x2e827f4b…eec",
+  tailLeaves: LIVE_ROOT_CHECK_VERIFIED.leafCount - 1337,
+  computedRoot: LIVE_ROOT_CHECK_VERIFIED.computedRoot,
   endpoints: [
     {
-      name: "PublicNode BSC",
-      url: "https://bsc-rpc.publicnode.com",
-      onChainRoot: "0x2e827f4b47104e971486cb02e331adf7fef6b6af521c6955cd5484ef9657eec",
-      mIndexLeaves: 1339,
+      name: "bloXroute BSC RPC",
+      url: "https://bsc.rpc.blxrbdn.com",
+      onChainRoot: LIVE_ROOT_CHECK_VERIFIED.computedRoot,
+      mIndexLeaves: LIVE_ROOT_CHECK_VERIFIED.leafCount,
       match: true,
     },
     {
       name: "Binance Official Dataseed",
       url: "https://bsc-dataseed.binance.org",
-      onChainRoot: "0x2e827f4b47104e971486cb02e331adf7fef6b6af521c6955cd5484ef9657eec",
-      mIndexLeaves: 1339,
+      onChainRoot: LIVE_ROOT_CHECK_VERIFIED.computedRoot,
+      mIndexLeaves: LIVE_ROOT_CHECK_VERIFIED.leafCount,
       match: true,
     },
   ],
+  earlier1339Snapshot: {
+    blockNumber: 140_053_520,
+    leaves: 1339,
+    root: "0x02e827f4b47104e971486cb02e331adf7fef6b6af521c6955cd5484ef9657eec",
+  },
   pinnedSnapshot1337: {
     blockNumber: 140_039_538,
     leaves: 1337,
     root: "0x01a72a7ec7d1d36e619289ec665080e9c6ccb3da3327d0c403ae9d0becafa791",
   },
+} as const;
+
+export const LIVE_MAINNET_PROOF = {
+  status: "COMPLETED_AND_RECONCILED" as const,
+  period: "2026-12-18-mainnet-proof",
+  payerAddress: "0x46110Ab71FB615A2a618fFA78e3CA0A105bc5Fd8",
+  hinkalContract: "0x7cb60446d7635C68EDf1c568cac74A1f98c1Cfa4",
+  coverageBlocks: "140,090,440 – 140,091,110",
+  rootCheckBlock: LIVE_ROOT_CHECK_VERIFIED.blockNumber,
+  rootCheckLeaves: LIVE_ROOT_CHECK_VERIFIED.leafCount,
+  rootCheckRoot: LIVE_ROOT_CHECK_VERIFIED.computedRoot,
+  rootCheckedReportHash: "4aed045bc0ee2078fc265342d5a5cb25e7e0915e7af9ce65ec6efba032cf7f1c",
+  initialReportHash: "8d9055ad4e40ebbbc4edf0ee6b20081ba8b5d1b592e4d064c77260c34fca08d1",
+  hinkalApiCallsDuringAudit: 0,
+  txs: [
+    {
+      step: "Deposit (Shield)",
+      detail: "2.00 USDT shielded (local Groth16, generateProofRemotely: false)",
+      block: 140_090_452,
+      txHash: "0x3e32e6f62f07b63559debf98a4fd79684ecdfee12f95bba7a159d9e0ac972787",
+    },
+    {
+      step: "Line 1 (L001 · Private Stealth)",
+      detail: "0.80 USDT + 0.0222 USDT relayer fee; Poseidon4 commitment 0x14216f0d…04e8 matched 1/1",
+      block: 140_090_577,
+      txHash: "0xad37a5943957863fbc88f1625c0f44b82c4ab6a7259b33127f014f8e5506ce3d",
+    },
+    {
+      step: "Line 2 (L002 · Public Payout)",
+      detail: "0.80 USDT + 0.0202 USDT relayer fee; ERC-20 Transfer logIndex 519",
+      block: 140_091_003,
+      txHash: "0x2a6ec93dbdcace5a0779505a1fed59cb3645bc25b54666e07f1173915cd85e88",
+    },
+    {
+      step: "Runner Auto-Refund",
+      detail: "0.30605255 USDT returned to single-period wallet (0.06262578 USDT total fees, 0.03132167 USDT dust)",
+      block: 140_091_093,
+      txHash: "0x4c725b731185c169ff57e7711a1051534f13a690a9e913093c08edf0af01ef20",
+    },
+  ],
 } as const;
 
 export const MAINNET_EXPOSURE_SLICE = {
@@ -114,17 +162,16 @@ export const MAINNET_DRY_RUN_PROOF = {
   signed: false,
   sent: false,
   provingMode: "generateProofRemotely: false (local proving in Node)",
-  liveSingleTxSlot: {
-    status: "PENDING_LIVE_MAINNET_RUN",
-    budgetCap: "1–2 USDT (executed via dual-armed veilroll CLI; funds swept back to treasury)",
-    txHash: null as string | null,
-  },
 } as const;
 
 export const CORE_TEST_SUMMARY = {
-  auditTests: 173,
+  coreTests: 9,
+  coreFiles: 1,
+  auditTests: 174,
   auditFiles: 11,
   runnerTests: 39,
   runnerFiles: 3,
-  coreTotal: 212,
+  mcpTests: 4,
+  mcpFiles: 1,
+  backendTotal: 226,
 } as const;

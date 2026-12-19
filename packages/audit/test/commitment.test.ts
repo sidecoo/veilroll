@@ -2,7 +2,7 @@ import { describe, expect, it, beforeAll } from "vitest";
 import { createRequire } from "node:module";
 import path from "node:path";
 import fc from "fast-check";
-import { parsePrivateAddress, recomputeOutputCommitment } from "../src/commitment.js";
+import { parsePrivateAddress, recomputeCommitmentPoseidon, recomputeOutputCommitment } from "../src/commitment.js";
 import { Utxo, initCrypto } from "../src/sdk.js";
 import { USDT, USDC, privateAddressFor, testKey } from "./helpers.js";
 
@@ -26,6 +26,9 @@ describe("recomputeOutputCommitment equals the SDK's transfer output", () => {
     const sdkRecipientCommitment = BigInt(outputUtxos[1].getCommitment());
     const mine = await recomputeOutputCommitment({ amount: 12_000n, token: USDT, recipientPrivateAddress: recipient, timeStamp: ts });
     expect(mine).toBe(sdkRecipientCommitment);
+    // Cross-check @veilroll/core pure Poseidon4 matches @hinkal/common SDK Utxo bit-for-bit
+    const pureCore = recomputeCommitmentPoseidon({ amount: 12_000n, token: USDT, recipientPrivateAddress: recipient, timeStamp: ts });
+    expect(pureCore).toBe(sdkRecipientCommitment);
   });
 
   it("any change to amount, token, stealth address or timestamp (even 1 s) changes the commitment", async () => {

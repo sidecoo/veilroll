@@ -1,0 +1,21 @@
+{
+  "name": "@veilroll/core",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "description": "Zero-dependency-on-Hinkal pure cryptographic, manifest, tx-parsing, audit-bundle, privacy-firewall, and accounting-CSV core shared by audit, runner, mcp, and web.",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "ethers": "6.17.0",
+    "poseidon-lite": "^0.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}

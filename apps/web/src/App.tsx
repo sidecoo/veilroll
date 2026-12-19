@@ -1,16 +1,17 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import { AuditorWorkbench } from "./components/AuditorWorkbench";
+import { ContractorProofPage } from "./components/ContractorProofPage";
 import { PayrollPlanner } from "./components/PayrollPlanner";
-import { VisibilityExplorer } from "./components/VisibilityExplorer";
-import { EvidenceAuditPage } from "./components/EvidenceAuditPage";
+import { PublicEvidencePage } from "./components/PublicEvidencePage";
+import { DEMO_VIDEO_URL, REPO_URL } from "./data/verifiedEvidence";
 
-type TabId = "auditor" | "planner" | "visibility" | "evidence";
+type TabId = "auditor" | "contractor" | "payer" | "public";
 
 const TABS: { id: TabId; code: string; label: string }[] = [
-  { id: "auditor", code: "01", label: "Offline Auditor Workbench" },
-  { id: "planner", code: "02", label: "Payroll Planner & Dry-Run" },
-  { id: "visibility", code: "03", label: "Visibility & Trust Boundary" },
-  { id: "evidence", code: "04", label: "Evidence & Mutation Audit" },
+  { id: "auditor", code: "01", label: "Auditor" },
+  { id: "contractor", code: "02", label: "Contractor" },
+  { id: "payer", code: "03", label: "Payer" },
+  { id: "public", code: "04", label: "Public & Evidence" },
 ];
 
 export function App() {
@@ -53,21 +54,21 @@ export function App() {
               <span className="brand-eyebrow">BNB Smart Chain · Hinkal Shielded Pool · Selective Disclosure</span>
               <h1 className="brand-title">Veilroll</h1>
               <p className="brand-subtitle">
-                Private contractor payroll with a zero-network auditor workbench: verify private stealth recipients by
-                recomputing BN254 Poseidon commitments directly against BSC event logs.
+                Private contractor payroll on BNB Chain mainnet with a three-tier offline auditor workbench, contractor
+                proof-of-payment verifier, and data-backed shallow-pool privacy firewall.
               </p>
             </div>
             <div className="zero-network-strip" role="note" aria-label="Network isolation guarantee">
               <span className="zero-network-title">ZERO CALLS TO API.HINKAL.IO / ENCLAVE</span>
               <span className="zero-network-sub">
-                Strict CSP (<span className="mono">connect-src &apos;none&apos;</span>). Read-only viewing key +
-                dual-RPC Merkle root check.
+                Strict CSP (<span className="mono">connect-src &apos;none&apos;</span>). Single{" "}
+                <span className="mono">@veilroll/core</span> engine + 1,363-leaf BSC root verified.
               </span>
             </div>
           </div>
 
-          <div className="masthead-nav-bar">
-            <div className="tablist-row" role="tablist" aria-label="Veilroll workbench modules">
+          <div className="masthead-nav-bar no-print">
+            <div className="tablist-row" role="tablist" aria-label="Veilroll role-based modules">
               {TABS.map((tab, idx) => {
                 const selected = activeTab === tab.id;
                 return (
@@ -94,7 +95,7 @@ export function App() {
             <div className="masthead-links" aria-label="Project links">
               <a
                 className="masthead-ext-link"
-                href="https://github.com/boowenchen/veilroll"
+                href={REPO_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 data-testid="repo-link-header"
@@ -103,7 +104,7 @@ export function App() {
               </a>
               <a
                 className="masthead-ext-link"
-                href="https://youtu.be/StwZE6zUZnw"
+                href={DEMO_VIDEO_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 data-testid="demo-video-link-header"
@@ -127,53 +128,43 @@ export function App() {
 
         <div
           role="tabpanel"
-          aria-labelledby="tab-planner"
-          hidden={activeTab !== "planner"}
-          tabIndex={activeTab === "planner" ? 0 : undefined}
+          aria-labelledby="tab-contractor"
+          hidden={activeTab !== "contractor"}
+          tabIndex={activeTab === "contractor" ? 0 : undefined}
         >
-          {activeTab === "planner" && <PayrollPlanner />}
+          {activeTab === "contractor" && <ContractorProofPage />}
         </div>
 
         <div
           role="tabpanel"
-          aria-labelledby="tab-visibility"
-          hidden={activeTab !== "visibility"}
-          tabIndex={activeTab === "visibility" ? 0 : undefined}
+          aria-labelledby="tab-payer"
+          hidden={activeTab !== "payer"}
+          tabIndex={activeTab === "payer" ? 0 : undefined}
         >
-          {activeTab === "visibility" && <VisibilityExplorer />}
+          {activeTab === "payer" && <PayrollPlanner />}
         </div>
 
         <div
           role="tabpanel"
-          aria-labelledby="tab-evidence"
-          hidden={activeTab !== "evidence"}
-          tabIndex={activeTab === "evidence" ? 0 : undefined}
+          aria-labelledby="tab-public"
+          hidden={activeTab !== "public"}
+          tabIndex={activeTab === "public" ? 0 : undefined}
         >
-          {activeTab === "evidence" && <EvidenceAuditPage />}
+          {activeTab === "public" && <PublicEvidencePage />}
         </div>
       </main>
 
-      <footer className="site-footer">
+      <footer className="site-footer no-print">
         <div>
           Veilroll · Hinkal BSC Mainnet Contract{" "}
           <span className="mono">0x7cb60446d7635C68EDf1c568cac74A1f98c1Cfa4</span>
         </div>
         <div>
-          <a
-            href="https://github.com/boowenchen/veilroll"
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="repo-link"
-          >
+          <a href={REPO_URL} target="_blank" rel="noopener noreferrer" data-testid="repo-link">
             GitHub Repository
           </a>{" "}
           ·{" "}
-          <a
-            href="https://youtu.be/StwZE6zUZnw"
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="demo-video-link-footer"
-          >
+          <a href={DEMO_VIDEO_URL} target="_blank" rel="noopener noreferrer" data-testid="demo-video-link-footer">
             Demo Video ↗
           </a>{" "}
           · Static client build · Zero third-party scripts or CDNs · MIT License

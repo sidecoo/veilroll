@@ -4,6 +4,7 @@
   "workspaces": ["packages/*"],
   "scripts": {
     "test": "npm test --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "verify:consistency": "node scripts/verify-consistency.mjs"
   }
 }

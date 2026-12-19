@@ -7,6 +7,7 @@ export default defineConfig({
   resolve: {
     alias: {
       "@repo-root": path.resolve(__dirname, "../.."),
+      "@veilroll/core": path.resolve(__dirname, "../../packages/core"),
     },
   },
   test: {
