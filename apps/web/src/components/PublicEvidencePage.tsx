@@ -32,10 +32,13 @@ export function PublicEvidencePage() {
           </div>
           <div className="notice">
             <strong>Why Zero-Secret Offline MCP (<span className="mono">@veilroll/mcp</span>):</strong> Official{" "}
-            <span className="mono">@hinkal/mcp</span> uses a server-side custodial wallet, and hot-wallet agent MCPs store
-            spending keys in plaintext environment variables. <span className="mono">@veilroll/mcp</span> exposes 3 purely
+            <span className="mono">@hinkal/mcp@0.0.8</span> uses a server-side custodial wallet, and hot-wallet agent MCPs store
+            spending keys in plaintext environment variables. <span className="mono">@veilroll/mcp</span> exposes 5 purely
             offline tools (<span className="mono">veilroll_verify_bundle</span>,{" "}
-            <span className="mono">veilroll_verify_payslip</span>, <span className="mono">veilroll_plan_payroll</span>) with{" "}
+            <span className="mono">veilroll_verify_payslip</span>, <span className="mono">veilroll_plan_payroll</span>,{" "}
+            <span className="mono">veilroll_guard_hinkal_mcp_call</span> for{" "}
+            <span className="mono">@hinkal/mcp@0.0.8</span> policy/flatFee gating, and{" "}
+            <span className="mono">veilroll_verify_attestation_and_delegation</span>) with{" "}
             <strong>0 secrets, 0 file I/O, and 0 network calls</strong> (enforced by esbuild dependency-graph &amp; runtime
             network-blocking tests).
           </div>

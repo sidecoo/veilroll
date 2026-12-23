@@ -2,10 +2,14 @@ import { useMemo, useState } from "react";
 import {
   formatExactWeiDecimal,
   parseAmount,
+  parseCorporateDelegationJson,
   parsePaymentProofJson,
+  verifyCorporateDelegation,
   verifyPaymentProof,
+  type CorporateDelegationCert,
   type PaymentProofBundle,
 } from "@veilroll/core/src/index.js";
+import { DEMO_CORPORATE_DELEGATION_CERT } from "../lib/auditor";
 import { MAINNET_L001_PAYMENT_PROOF_V1, MAINNET_L001_PAYMENT_PROOF_V2_DEMO } from "../data/mainnetProofBundle";
 
 type SlipPreset = "mainnet_v1" | "padded_v2" | "custom";
@@ -24,9 +28,13 @@ export function ContractorProofPage() {
   const [expectedEmployer, setExpectedEmployer] = useState(MAINNET_PAYER_2026_12_18);
   const [thresholdUsdt, setThresholdUsdt] = useState("0.50");
   const [customJson, setCustomJson] = useState("");
-  const [customErr, setCustomErr] = useState<string | null>(null);
+  const [delegationMode, setDelegationMode] = useState<"demo_valid" | "tamper_budget" | "reuse_treasury" | "custom">("demo_valid");
+  const [expectedTreasury, setExpectedTreasury] = useState(DEMO_CORPORATE_DELEGATION_CERT.fields.treasuryAddress);
+  const [customDelegationJson, setCustomDelegationJson] = useState(() =>
+    JSON.stringify(DEMO_CORPORATE_DELEGATION_CERT, null, 2),
+  );
 
-  const activeSlip: PaymentProofBundle | null = useMemo(() => {
+  const { activeSlip, customErr } = useMemo<{ activeSlip: PaymentProofBundle | null; customErr: string | null }>(() => {
     let base: PaymentProofBundle | null = null;
     if (preset === "mainnet_v1") {
       base = structuredClone(MAINNET_L001_PAYMENT_PROOF_V1);
@@ -35,13 +43,11 @@ export function ContractorProofPage() {
     } else if (customJson.trim()) {
       try {
         base = parsePaymentProofJson(customJson);
-        setCustomErr(null);
       } catch (e) {
-        setCustomErr((e as Error).message);
-        return null;
+        return { activeSlip: null, customErr: (e as Error).message };
       }
     }
-    if (!base) return null;
+    if (!base) return { activeSlip: null, customErr: null };
     if (tamper === "tamper_amount") {
       base.line.amountWei = (BigInt(base.line.amountWei) + 100000000000000000n).toString();
     } else if (tamper === "tamper_payee") {
@@ -49,8 +55,36 @@ export function ContractorProofPage() {
     } else if (tamper === "tamper_sig") {
       base.slipSignature = base.slipSignature.slice(0, -2) + (base.slipSignature.endsWith("ff") ? "00" : "ff");
     }
-    return base;
+    return { activeSlip: base, customErr: null };
   }, [preset, tamper, customJson]);
+
+  const { delegationVerification, delegationParseErr } = useMemo(() => {
+    let cert: CorporateDelegationCert = structuredClone(DEMO_CORPORATE_DELEGATION_CERT);
+    if (delegationMode === "tamper_budget") {
+      cert.fields.maxBudgetWei = "500000000000000000";
+    } else if (delegationMode === "reuse_treasury") {
+      cert.fields.ephemeralPayerAddress = cert.fields.treasuryAddress;
+    } else if (delegationMode === "custom") {
+      try {
+        cert = parseCorporateDelegationJson(customDelegationJson);
+      } catch (e) {
+        return { delegationVerification: null, delegationParseErr: (e as Error).message };
+      }
+    }
+    const trimmedTreasury = expectedTreasury.trim();
+    return {
+      delegationVerification: verifyCorporateDelegation({
+        cert,
+        expectedPayerAddress: MAINNET_PAYER_2026_12_18,
+        expectedTreasuryAddress: trimmedTreasury.length > 0 ? trimmedTreasury : undefined,
+        expectedPeriod: "2026-12-18-mainnet-proof",
+        expectedChainId: 56,
+        requiredBudgetWei: 800_000_000_000_000_000n,
+        atTimestampSec: 1797608350,
+      }),
+      delegationParseErr: null,
+    };
+  }, [delegationMode, customDelegationJson, expectedTreasury]);
 
   const thresholdWei = useMemo(() => {
     try {
@@ -337,6 +371,145 @@ export function ContractorProofPage() {
           </div>
         </section>
       )}
+
+      {/* Corporate Legal Entity EIP-191 Delegation Certificate Verifier */}
+      <section className="ledger-card" aria-labelledby="corp-delegation-heading">
+        <div className="ledger-card-header">
+          <div>
+            <h3 id="corp-delegation-heading" className="ledger-card-title">
+              Corporate Legal Entity EIP-191 Delegation Certificate (<span className="mono">veilroll/v3/corporate-delegation</span>)
+            </h3>
+            <p className="ledger-card-subtitle">
+              Binds a single-period disposable payer EOA (<span className="mono">{shortHex(MAINNET_PAYER_2026_12_18, 10, 6)}</span>)
+              to a long-term corporate / DAO treasury identity offline — proving employer authority to banks and auditors while
+              keeping the corporate treasury&apos;s historical transactions strictly isolated from the period viewing key.
+            </p>
+          </div>
+          <span
+            className={`stamp ${
+              !delegationVerification?.ok
+                ? "stamp-fail"
+                : delegationVerification.trustedTreasuryBound
+                  ? "stamp-pass"
+                  : "stamp-warn"
+            }`}
+            data-testid="delegation-verdict"
+          >
+            {!delegationVerification?.ok
+              ? "DELEGATION REJECTED"
+              : delegationVerification.trustedTreasuryBound
+                ? "CORPORATE CHAIN VERIFIED (TREASURY BOUND · DEMO)"
+                : "SELF-SIGNED CERT · TREASURY UNBOUND"}
+          </span>
+        </div>
+
+        <div className="field no-print" style={{ marginBlockEnd: "0.75rem" }}>
+          <label htmlFor="expected-treasury">Expected Corporate Treasury Address (Required to Trust Legal Name)</label>
+          <span className="field-hint">
+            Any key can self-sign an arbitrary legalName unless bound against a known out-of-band corporate treasury address.
+          </span>
+          <input
+            id="expected-treasury"
+            type="text"
+            className="mono"
+            value={expectedTreasury}
+            onChange={(e) => setExpectedTreasury(e.target.value)}
+          />
+        </div>
+
+        <div className="control-bar no-print" role="group" aria-label="Corporate delegation verifier presets">
+          <button
+            type="button"
+            className={delegationMode === "demo_valid" ? "btn btn-active" : "btn"}
+            data-testid="delegation-mode-valid"
+            onClick={() => setDelegationMode("demo_valid")}
+          >
+            Valid Offline Demo Delegation Cert
+          </button>
+          <button
+            type="button"
+            className={delegationMode === "tamper_budget" ? "btn btn-danger-active" : "btn btn-subtle"}
+            data-testid="delegation-mode-tamper-budget"
+            onClick={() => setDelegationMode("tamper_budget")}
+          >
+            Tamper Budget Cap (0.50 &lt; 0.80 USDT)
+          </button>
+          <button
+            type="button"
+            className={delegationMode === "reuse_treasury" ? "btn btn-danger-active" : "btn btn-subtle"}
+            data-testid="delegation-mode-reuse"
+            onClick={() => setDelegationMode("reuse_treasury")}
+          >
+            Test Treasury-Reuse Violation
+          </button>
+          <button
+            type="button"
+            className={delegationMode === "custom" ? "btn btn-active" : "btn btn-subtle"}
+            onClick={() => setDelegationMode("custom")}
+          >
+            Import Custom Delegation JSON
+          </button>
+        </div>
+
+        {delegationMode === "custom" && (
+          <div className="field" style={{ marginBlockStart: "0.85rem" }}>
+            <label htmlFor="custom-delegation-json">Paste veilroll/v3/corporate-delegation JSON</label>
+            <textarea
+              id="custom-delegation-json"
+              value={customDelegationJson}
+              onChange={(e) => setCustomDelegationJson(e.target.value)}
+            />
+            {delegationParseErr && (
+              <div className="notice notice-fail" role="alert">
+                <strong>Invalid Delegation JSON:</strong> {delegationParseErr}
+              </div>
+            )}
+          </div>
+        )}
+
+        {delegationVerification && (
+          <div className={`tri-check-box ${delegationVerification.ok ? "" : "tri-fail"}`} style={{ marginBlockStart: "0.9rem" }}>
+            <div className="tri-row">
+              <span className="tri-label">Corporate Entity / Legal Name</span>
+              <span>
+                {delegationVerification.legalName} ({delegationVerification.entityId})
+              </span>
+            </div>
+            <div className="tri-row">
+              <span className="tri-label">Recovered Treasury EIP-191 Signer</span>
+              <span>{delegationVerification.treasurySigner ?? "INVALID SIGNATURE"}</span>
+            </div>
+            <div className="tri-row">
+              <span className="tri-label">Delegated Disposable Period Payer EOA</span>
+              <span>{delegationVerification.ephemeralPayerAddress}</span>
+            </div>
+            <div className="tri-row">
+              <span className="tri-label">Treasury History Isolation (ephemeral ≠ treasury)</span>
+              <span>{delegationVerification.isolatesTreasuryHistory ? "ISOLATED (PASS)" : "VIOLATED (REUSED)"}</span>
+            </div>
+            <div className="tri-row">
+              <span className="tri-label">Authorized Period Budget Cap</span>
+              <span>
+                {formatExactWeiDecimal(delegationVerification.maxBudgetWei, 18)} USDT (
+                {delegationVerification.budgetSufficient ? "COVERS L001" : "INSUFFICIENT"})
+              </span>
+            </div>
+          </div>
+        )}
+
+        {delegationVerification && delegationVerification.problems.length > 0 && (
+          <div className="notice notice-fail" style={{ marginBlockStart: "0.75rem" }} role="alert">
+            <strong>Delegation Failures:</strong>
+            <ul style={{ margin: "0.35rem 0 0", paddingInlineStart: "1.2rem" }}>
+              {delegationVerification.problems.map((p, i) => (
+                <li key={i} className="mono" style={{ fontSize: "0.8rem" }}>
+                  {p}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

@@ -1,17 +1,53 @@
-import { getAddress } from "ethers";
+import { Interface, getAddress } from "ethers";
 import {
+  CORPORATE_DELEGATION_SCHEMA,
+  HINKAL_ABI_FRAGMENTS,
   HINKAL_BSC,
+  TOPIC_NULLIFIED,
   TOPIC_TRANSFER,
   USDT_BSC,
   computePoseidonMerkleRoot,
   hex64,
+  proveLegacyProductSubstitutionDefense,
   recomputeCommitmentPoseidon,
   sha256Hex,
   verifyAuditBundle,
   type AuditBundleV2,
+  type CorporateDelegationCert,
 } from "@veilroll/core/src/index.js";
 
 export { computePoseidonMerkleRoot, recomputeCommitmentPoseidon, sha256Hex, verifyAuditBundle };
+
+/** Real BN254 modular-inverse demonstration of Hinkal's July 2026 $797K legacy-note py = e * nk bug vs post-July-2026 nk-bound fix. */
+export const LEGACY_DOUBLE_SPEND_MATH_DEMO = proveLegacyProductSubstitutionDefense({
+  amount: 800_000_000_000_000_000n,
+  token: USDT_BSC,
+  timeStamp: 1797608350n,
+  e: 9876543210123456789n,
+  nk: 1234567890987654321n,
+  k: 7n,
+});
+
+/** Offline pre-signed demo corporate delegation certificate (ephemeral demo treasury signer; NOT an external legal attestation). */
+export const DEMO_CORPORATE_DELEGATION_CERT: CorporateDelegationCert = {
+  schema: CORPORATE_DELEGATION_SCHEMA,
+  fields: {
+    chainId: 56,
+    hinkalContract: HINKAL_BSC,
+    entityId: "example-dao-foundation-demo",
+    legalName: "Example DAO Foundation (Offline Demo Cert)",
+    treasuryAddress: "0x82276DaF45c13023F0312dEFB01644b3051484a4",
+    period: "2026-12-18-mainnet-proof",
+    ephemeralPayerAddress: "0x46110Ab71FB615A2a618fFA78e3CA0A105bc5Fd8",
+    token: USDT_BSC,
+    maxBudgetWei: "2000000000000000000",
+    issuedAt: 1797600000,
+    expiresAt: 1798204800,
+    nonce: "0x9a4b7c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b",
+  },
+  signature:
+    "0x3197f51463094b1e18ca5ed085a8c4e4dcec9f6816c7a57784fb2e7bd972533a633a325cdc6de39b2e49fa4ee48a0fd71ec9a84fbaf705be63112a3587c60f2a1b",
+};
 
 export function hexCommitment(v: bigint): string {
   return hex64(v);
@@ -23,7 +59,8 @@ export type CheatId =
   | "tampered_amount"
   | "swapped_private_recipient"
   | "unlisted_outflow"
-  | "forged_attestation";
+  | "forged_attestation"
+  | "legacy_note_double_spend";
 
 export interface CheatOption {
   id: CheatId;
@@ -68,6 +105,13 @@ export const CHEAT_OPTIONS: CheatOption[] = [
     label: "5. Forged Tier 3 Auditor Sig",
     shortTag: "ATTESTATION_INVALID",
     description: "Corrupts the EIP-191 signature on Tier 3 auditorAttestation — flips Tier 3 to INVALID and clears rootCheckOk.",
+  },
+  {
+    id: "legacy_note_double_spend",
+    label: "6. Double-Spend Replay + 2026-07 py = e·nk Proof",
+    shortTag: "DOUBLE_SPEND_REPLAY",
+    description:
+      "Injects a pure shielded second spend tx (zero public transfers) replaying L001's exact on-chain nullifier — intercepted solely by Veilroll v3's double-spend invariant (DOUBLE_SPEND_NULLIFIER_REPLAY) — alongside the BN254 modular-inverse proof of Hinkal's July 2026 py = e·nk legacy-note fix.",
   },
 ];
 
@@ -131,6 +175,87 @@ export function applyMainnetBundleCheat(base: AuditBundleV2, cheat: CheatId): Au
     return b;
   }
 
+  if (cheat === "legacy_note_double_spend") {
+    // Inject a PURE SHIELDED second spend tx (zero public ERC-20 transfers -> cannot be caught by v2 unlisted_outflow!)
+    // replaying L001's exact real on-chain Nullified event so v3's doubleSpendAudit catches DOUBLE_SPEND_NULLIFIER_REPLAY directly.
+    const l001Rec = b.rpcRecords.find((r) => (r.tx.hash ?? "").toLowerCase().startsWith("0xad37a594"));
+    const realNullLog = l001Rec?.receipt.logs.find((lg) => lg.topics[0]?.toLowerCase() === TOPIC_NULLIFIED);
+    const replayedNullHex = realNullLog?.data ?? LEGACY_DOUBLE_SPEND_MATH_DEMO.nullifierOriginal;
+    const replayedNull = BigInt(replayedNullHex);
+    const relayAddr = "0x389098F4296A42A23D61A58594A543B4177A0643";
+    const iface = new Interface(HINKAL_ABI_FRAGMENTS);
+    const calldata = iface.encodeFunctionData("transact", [
+      [1n, 2n],
+      [
+        [1n, 2n],
+        [3n, 4n],
+      ],
+      [5n, 6n],
+      { tokenNumber: 1, nullifierAmount: 1, outputAmount: 0 },
+      {
+        rootHashHinkal: 1n,
+        rootHashHinkalIndex: 0n,
+        erc20TokenAddresses: [USDT_BSC],
+        amountChanges: [0n],
+        inputNullifiers: [[replayedNull]],
+        outCommitments: [[]],
+        encryptedOutputs: [[]],
+        onChainEncryptedOutput: "0x",
+        onChainCreation: [false],
+        slippageValues: [0n],
+        feeStructure: { feeToken: USDT_BSC, flatFee: 20208000000000000n, variableRate: 0n },
+        stealthAddressStructure: { H0x: 0n, H0y: 0n, H1x: 0n, H1y: 0n, stealthAddress: 0n },
+        timeStamp: 1797608499n,
+        calldataHash: 0n,
+        emporiumMessage: 0n,
+        publicSignalCount: 1,
+        relay: relayAddr,
+        externalActionData: { externalAddress: "0x0000000000000000000000000000000000000000", externalActionId: 0n, externalActionMetadata: "0x" },
+        hookData: {
+          preHookContract: "0x0000000000000000000000000000000000000000",
+          postHookContract: "0x0000000000000000000000000000000000000000",
+          preHookMetadata: "0x",
+          postHookMetadata: "0x",
+        },
+        originalSender: relayAddr,
+        extraData: "0x",
+      },
+    ]);
+    const synthTxHash = "0x7970000000000000000000000000000000000000000000000000000000002026";
+    const synthBlockHash = "0x7971111111111111111111111111111111111111111111111111111111112026";
+    b.rpcRecords.push({
+      tx: {
+        hash: synthTxHash,
+        from: relayAddr,
+        to: HINKAL_BSC,
+        input: calldata,
+        blockNumber: "0x8598a6f",
+        blockHash: synthBlockHash,
+      },
+      receipt: {
+        status: "0x1",
+        transactionHash: synthTxHash,
+        blockNumber: "0x8598a6f",
+        blockHash: synthBlockHash,
+        logs: [
+          {
+            address: HINKAL_BSC,
+            topics: [TOPIC_NULLIFIED],
+            data: hex64(replayedNull),
+            logIndex: "0x1",
+          },
+        ],
+      },
+      blockHeader: {
+        number: "0x8598a6f",
+        hash: synthBlockHash,
+        receiptsRoot: "0x" + "79".repeat(32),
+        timestamp: "0x6762fa00",
+      },
+    });
+    return b;
+  }
+
   return b;
 }
 
@@ -148,4 +273,11 @@ export const DEFAULT_PAYROLL_CSV = [
   `2,PAY-02,Security Reviewer,private,"${PRIVATE_ADDR_2}",${USDT_BSC},1850,2026-12 audit retainer,0x0000000000000000000000000000000000000000000000000000000000000002`,
   `3,PAY-03,Infrastructure Ops,public,${PUBLIC_ADDR_3},${USDT_BSC},1200,2026-12 RPC + CI nodes,0x0000000000000000000000000000000000000000000000000000000000000003`,
   `4,PAY-04,Technical Writer,public,${PUBLIC_ADDR_4},${USDT_BSC},650,2026-12 protocol docs,0x0000000000000000000000000000000000000000000000000000000000000004`,
+].join("\n");
+
+/** Realistic non-round contractor salaries for demonstrating Veilroll v3 Anti-flatFee Denomination Splitting. */
+export const NON_ROUND_PAYROLL_CSV = [
+  "seq,lineId,payee,method,address,token,amount,memo,salt",
+  `1,PAY-01,Core Protocol Eng,private,"${PRIVATE_ADDR_1}",${USDT_BSC},1347,2026-12 sprint + bonus,0x0000000000000000000000000000000000000000000000000000000000000011`,
+  `2,PAY-02,Security Reviewer,private,"${PRIVATE_ADDR_2}",${USDT_BSC},2890,2026-12 audit retainer,0x0000000000000000000000000000000000000000000000000000000000000012`,
 ].join("\n");

@@ -13,11 +13,13 @@ Model Context Protocol (`stdio`) server exposing Veilroll's purely offline verif
 
 > For full viewing-key live chain scanning (zero Hinkal API calls, dual BSC RPCs), run the dedicated offline CLI `npm run audit:live -w packages/audit` directly outside any LLM process so your `nullifyingKey` never enters an AI runtime or cleartext MCP config file.
 
-## Tools (3 Purely Offline Tools)
+## Tools (5 Purely Offline Tools — `@hinkal/mcp@0.0.8` Zero-Key Gateway)
 
-1. **`veilroll_verify_bundle`**: Validates a `veilroll/v2/audit-bundle` JSON content string across all 3 trust tiers (raw RPC receipt ABI decoding + Poseidon4 commitment recomputation + EIP-191 payer & auditor attestation checks).
-2. **`veilroll_verify_payslip`**: Verifies a contractor's single-line Proof-of-Payment slip (`veilroll/v1/payment-proof` or fixed-capacity padded `veilroll/v2/payment-proof`) with optional income threshold check (`amount >= minThresholdWei`).
-3. **`veilroll_plan_payroll`**: Runs RFC 4180 CSV validation, per-line/total/journal cap checks, Hinkal 6-UTXO guardrails, and the BSC mainnet data-backed shallow-pool Privacy Firewall.
+1. **`veilroll_verify_bundle`**: Validates a `veilroll/v2/audit-bundle` JSON content string across all 3 trust tiers (raw RPC receipt ABI decoding + Poseidon4 commitment recomputation + post-July-2026 double-spend invariants + optional corporate EIP-191 delegation + auditor attestation checks).
+2. **`veilroll_verify_payslip`**: Verifies a contractor's single-line Proof-of-Payment slip (`veilroll/v1/payment-proof` or fixed-capacity padded `veilroll/v2/payment-proof`) with optional expected employer/corporate treasury binding and income threshold check (`amount >= minThresholdWei`).
+3. **`veilroll_plan_payroll`**: Runs RFC 4180 CSV validation, per-line/total/journal cap checks, Hinkal 6-UTXO guardrails, BSC mainnet shallow-pool Privacy Firewall, and anti-25 bps `flatFee` Fixed-Denomination Auto-Splitting + Poisson Randomized Delay Scheduling (`15m / 30m / 1h / 24h`).
+4. **`veilroll_guard_hinkal_mcp_call`**: Zero-key server-policy security gateway for `@hinkal/mcp@0.0.8` AI Agent tool calls (`deposit`, `private_transfer`, `private_send`, `withdraw`, `private_swap`, `x402`). Enforces operator-owned caps (`VEILROLL_MCP_POLICY_JSON`) and server-pinned token decimals; recursively & cross-field hard-rejects private keys, viewing keys, or 12/24-word mnemonics; detects 25 bps `flatFee` amount-inversion leaks and emits standard-denomination + Poisson split schedules with a canonical parameter integrity digest (`ticket_authentication: "UNAUTHENTICATED_INTEGRITY_DIGEST"`, `never_auto_signs: true`).
+5. **`veilroll_verify_attestation_and_delegation`**: Pure offline verifier for `Hinkal-Protocol/Hinkal-API-Enclave` Sigstore/cosign or DSSE attestations (`digest.txt` + `bundle.json`, pure-JS Fulcio Intermediate CA P-384 + Rekor v1 SET P-256 + leaf P-256 + exact `enclaveApiGcp.yaml@refs/heads/production-api-v1` SAN + OID `.14` ref) and Corporate Legal Entity EIP-191 Delegation Certificates (`veilroll/v3/corporate-delegation`).
 
 ## Claude Desktop / MCP Client Config Example
 

@@ -70,6 +70,7 @@ describe("Real BSC Mainnet Bundle & 5-Attack Tamper Lab (Single @veilroll/core E
     { id: "swapped_private_recipient", tier: "tier1" },
     { id: "unlisted_outflow", tier: "tier1" },
     { id: "forged_attestation", tier: "tier3" },
+    { id: "legacy_note_double_spend", tier: "tier1" },
   ];
 
   for (const tc of cheatCases) {
@@ -169,18 +170,34 @@ describe("Role-Based 4-Tab UI Rendering & Interactive Workflows", () => {
     expect(screen.getByTestId("mainnet-line-L001")).toBeInTheDocument();
     expect(screen.getByTestId("mainnet-line-L002")).toBeInTheDocument();
 
-    // Test real-mainnet tamper attacks directly on MAINNET_AUDIT_BUNDLE_2026_12_18
+    // Test real-mainnet tamper attacks directly on MAINNET_AUDIT_BUNDLE_2026_12_18 (including Attack #6 Legacy-Note Double-Spend)
     fireEvent.click(screen.getByTestId("cheat-missing_payout"));
     expect(screen.getByTestId("tier1-status")).toHaveTextContent(/FAILED/i);
     fireEvent.click(screen.getByTestId("cheat-forged_attestation"));
     expect(screen.getByTestId("tier3-status")).toHaveTextContent(/ATTESTATION_INVALID/i);
     expect(screen.getByTestId("tier3-root-check")).toHaveTextContent(/Not attested/i);
+    fireEvent.click(screen.getByTestId("cheat-legacy_note_double_spend"));
+    expect(screen.getByTestId("tier1-status")).toHaveTextContent(/FAILED/i);
+    expect(screen.getByTestId("tier1-double-spend-status")).toHaveTextContent(/INTERCEPTED/i);
+    expect(screen.getByTestId("legacy-double-spend-proof")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("cheat-none"));
     expect(screen.getByTestId("tier1-status")).toHaveTextContent(/BROWSER CRYPTO VERIFIED/i);
 
-    // Tab 02: Contractor — Real BSC Mainnet L001 Proof of Payment + Expected Employer Binding + v2 padded + tamper detection
+    // Official Hinkal-API-Enclave Sigstore Transparency Verifier + tamper toggles
+    expect(screen.getByTestId("enclave-attestation-status")).toHaveTextContent(/SIGSTORE VERIFIED/i);
+    fireEvent.click(screen.getByTestId("enclave-mode-tamper-sig"));
+    expect(screen.getByTestId("enclave-attestation-status")).toHaveTextContent(/ATTESTATION FAILED/i);
+    fireEvent.click(screen.getByTestId("enclave-mode-official"));
+    expect(screen.getByTestId("enclave-attestation-status")).toHaveTextContent(/SIGSTORE VERIFIED/i);
+
+    // Tab 02: Contractor — Real BSC Mainnet L001 Proof of Payment + Expected Employer Binding + v2 padded + Corporate Delegation Cert
     fireEvent.click(screen.getByRole("tab", { name: /Contractor/i }));
     expect(screen.getByTestId("slip-verdict")).toHaveTextContent(/EMPLOYER BOUND/i);
+    expect(screen.getByTestId("delegation-verdict")).toHaveTextContent(/CORPORATE CHAIN VERIFIED/i);
+    fireEvent.click(screen.getByTestId("delegation-mode-reuse"));
+    expect(screen.getByTestId("delegation-verdict")).toHaveTextContent(/DELEGATION REJECTED/i);
+    fireEvent.click(screen.getByTestId("delegation-mode-valid"));
+    expect(screen.getByTestId("delegation-verdict")).toHaveTextContent(/CORPORATE CHAIN VERIFIED/i);
     fireEvent.click(screen.getByText(/Clear \(Unbound Mode\)/i));
     expect(screen.getByTestId("slip-verdict")).toHaveTextContent(/EMPLOYER IDENTITY UNCHECKED/i);
     expect(screen.getByTestId("employer-unchecked-warning")).toBeInTheDocument();
@@ -190,10 +207,13 @@ describe("Role-Based 4-Tab UI Rendering & Interactive Workflows", () => {
     fireEvent.click(screen.getByTestId("slip-preset-v2"));
     expect(screen.getByTestId("slip-verdict")).toHaveTextContent(/EMPLOYER BOUND/i);
 
-    // Tab 03: Payer — Completed Mainnet Proof banner (no PENDING_LIVE_MAINNET_RUN) + Firewall self-red-flag + Guardrails
+    // Tab 03: Payer — Completed Mainnet Proof banner + Firewall self-red-flag + Anti-flatFee Denomination Splitter + Guardrails
     fireEvent.click(screen.getByRole("tab", { name: /Payer/i }));
     expect(screen.getByTestId("mainnet-proof-completed-banner")).toHaveTextContent(/COMPLETED_AND_RECONCILED/i);
     expect(screen.queryByText(/PENDING_LIVE_MAINNET_RUN/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("load-non-round-salaries"));
+    expect(screen.getByTestId("splitter-inversion-badge")).toHaveTextContent(/100% → 0%/);
+    expect(screen.getByTestId("firewall-high-count")).toHaveTextContent(/HIGH: 0/);
     fireEvent.click(screen.getByTestId("firewall-audit-own-demo"));
     expect(screen.getByTestId("firewall-high-count")).toHaveTextContent(/HIGH: [45]/);
     expect(screen.getByTestId("planner-status")).toHaveTextContent("PRE-FLIGHT OK");
@@ -211,7 +231,7 @@ describe("Role-Based 4-Tab UI Rendering & Interactive Workflows", () => {
     expect(screen.getByTestId("actor-summary")).toHaveTextContent(/ENCLAVE_PUBKEY/i);
     expect(screen.getByTestId("mutation-score-badge")).toHaveTextContent("STRYKER 94.86%");
     expect(screen.getByTestId("evidence-count")).toHaveTextContent(String(EVIDENCE_ITEMS.length));
-    expect(screen.getByText(/228 \/ 228/)).toBeInTheDocument();
+    expect(screen.getByText(/242 \/ 242/)).toBeInTheDocument();
 
     // Keyboard tab navigation (ArrowLeft from Public returns to Payer)
     fireEvent.keyDown(screen.getByRole("tab", { name: /Public/i }), { key: "ArrowLeft" });

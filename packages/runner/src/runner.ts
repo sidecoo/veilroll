@@ -1,5 +1,9 @@
 import { getAddress, isAddress } from "ethers";
 import { evaluatePrivacyFirewall, type PrivacyFirewallReport } from "@veilroll/core/src/firewall.js";
+import {
+  compileDenominationSplitAndSchedule,
+  type DenominationScheduleResult,
+} from "@veilroll/core/src/scheduler.js";
 import { buildTree, canonicalPrivateAddress, type ManifestLine } from "@veilroll/audit/src/manifest.js";
 import { parseHinkalTx } from "@veilroll/audit/src/txparse.js";
 import type { JournalLike } from "./journal.js";
@@ -36,6 +40,7 @@ export interface Plan {
   spreadMinutes: number;
   spreadEnforcementNote: string;
   privacyFirewall: PrivacyFirewallReport;
+  denominationSchedule: DenominationScheduleResult;
 }
 
 const ZERO = "0x0000000000000000000000000000000000000000";
@@ -96,6 +101,22 @@ export function plan(cfg: RunnerConfig, lines: ManifestLine[]): Plan {
       reusedPayerAddress: false,
       unspentUtxoCount: 1,
       decimals: cfg.tokenDecimals ?? 18,
+    }),
+    denominationSchedule: compileDenominationSplitAndSchedule({
+      lines: ls,
+      windowPreset:
+        cfg.spreadMinutes === undefined || cfg.spreadMinutes === 0
+          ? "24h"
+          : cfg.spreadMinutes <= 15
+            ? "15m"
+            : cfg.spreadMinutes <= 30
+              ? "30m"
+              : cfg.spreadMinutes <= 60
+                ? "1h"
+                : "24h",
+      decimals: cfg.tokenDecimals ?? 18,
+      feeBps: cfg.feeEstimate.bps,
+      baseFlatFeeWei: cfg.feeEstimate.flat,
     }),
   };
 }

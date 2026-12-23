@@ -69,6 +69,8 @@ export interface PrivacyFirewallInput {
   reusedPayerAddress: boolean;
   /** Number of unspent UTXOs in the shielded account. */
   unspentUtxoCount: number;
+  /** Optional: true when private payouts have been split into standard denomination buckets via Veilroll v3 scheduler. */
+  denominationSplitApplied?: boolean;
   decimals?: number;
 }
 
@@ -93,18 +95,31 @@ export function evaluatePrivacyFirewall(input: PrivacyFirewallInput): PrivacyFir
   const publicLines = input.lines.filter((l) => l.method === "public");
   const totalLines = input.lines.reduce((s, l) => s + l.amount, 0n);
 
-  // 1. Relayer variable fee leaks private transfer amounts (HIGH)
+  // 1. Relayer variable fee leaks private transfer amounts (HIGH; partially mitigated to MEDIUM only when >=2 private payees are split into standard buckets)
   if (privateLines.length > 0 && input.feeBps > 0) {
-    findings.push({
-      code: "FEE_REVEALS_AMOUNT",
-      severity: "HIGH",
-      title: "Public relayer fee reveals exact private transfer amount via same-period gas baseline",
-      leaks: "Exact or near-exact USD value of every relayed private-to-private transfer",
-      visibleTo: "Public BSC observers (ERC-20 Transfer from Hinkal to relayer)",
-      evidence: `BSC mainnet calldata audit (variableRate = 0): Hinkal embeds a ${input.feeBps} bps (${(input.feeBps / 100).toFixed(2)}%) surcharge inside the public flatFee. On our own live mainnet proof, L001 private transfer (0xad37…ce3d) paid 0.022208 USDT vs simultaneous L002 public baseline 0.020208 USDT — subtracting the baseline yields 0.0020 / 0.0025 = 0.800 USDT exact.`,
-      mitigation:
-        "Split private payouts into fixed standard denominations (e.g., 100 / 500 USDT chunks) or self-relay when gas-payer linkability is acceptable; never claim private transfer amounts are completely hidden from fee analysis.",
-    });
+    if (input.denominationSplitApplied && privateLines.length >= 2) {
+      findings.push({
+        code: "FEE_REVEALS_AMOUNT",
+        severity: "MEDIUM",
+        title: "Relayer fee reveals standard bucket size per leg (partially mitigated via multi-payee denomination splitting)",
+        leaks: "Individual standard bucket denomination per leg; leg-summation remains feasible if runner executes unsplit or within a narrow window",
+        visibleTo: "Public BSC observers (ERC-20 Transfer from Hinkal to relayer)",
+        evidence: `Advisory denomination splitting breaks 1:1 single-tx inversion of BSC's ${input.feeBps} bps flatFee surcharge across ${privateLines.length} private payees. Because @veilroll/runner live executes the signed manifest lines sequentially, operators must sign and schedule the expanded split legs over 24h using a private CSPRNG seed to realize this mitigation on-chain.`,
+        mitigation:
+          "Sign the split-leg manifest, interleave >=2 private payees with a CSPRNG shuffle over a 24h window, and keep unused surplus shielded.",
+      });
+    } else {
+      findings.push({
+        code: "FEE_REVEALS_AMOUNT",
+        severity: "HIGH",
+        title: "Public relayer fee reveals exact private transfer amount via same-period gas baseline",
+        leaks: "Exact or near-exact USD value of every relayed private-to-private transfer",
+        visibleTo: "Public BSC observers (ERC-20 Transfer from Hinkal to relayer)",
+        evidence: `BSC mainnet calldata audit (variableRate = 0): Hinkal embeds a ${input.feeBps} bps (${(input.feeBps / 100).toFixed(2)}%) surcharge inside the public flatFee. On our own live mainnet proof, L001 private transfer (0xad37…ce3d) paid 0.022208 USDT vs simultaneous L002 public baseline 0.020208 USDT — subtracting the baseline yields 0.0020 / 0.0025 = 0.800 USDT exact.`,
+        mitigation:
+          "Split >=2 private payees into fixed standard denomination buckets (sign split legs into the manifest) and execute over a CSPRNG-shuffled 24h schedule; single-payee batches remain vulnerable to leg summation in shallow pools.",
+      });
+    }
   }
 
   // 2. Public refund back to the deposit address links deposit and end-of-period outflow (HIGH)

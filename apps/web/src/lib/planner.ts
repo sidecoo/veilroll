@@ -1,10 +1,13 @@
 import {
   USDT_BSC,
   buildManifestRoot,
+  compileDenominationSplitAndSchedule,
   evaluatePrivacyFirewall,
   formatTokenAmount,
   parseAmount,
   parseManifestCsv,
+  type DelayWindowPreset,
+  type DenominationScheduleResult,
   type ManifestLine,
   type PrivacyFirewallReport,
 } from "@veilroll/core/src/index.js";
@@ -24,6 +27,8 @@ export interface PlannerSettings {
   depositToFirstSpendMinutes: number;
   spreadMinutes: number;
   reusedPayerAddress: boolean;
+  denominationSplitEnabled: boolean;
+  windowPreset: DelayWindowPreset;
 }
 
 export type CrashScenario =
@@ -46,6 +51,7 @@ export interface PlannerEvaluation {
   journalCapTriggered: boolean;
   journalPreview: string[];
   firewall: PrivacyFirewallReport;
+  denominationSchedule: DenominationScheduleResult;
   recoveryState: {
     stepId: string;
     state: "paid" | "recovered" | "unknown";
@@ -70,6 +76,8 @@ export const DEFAULT_PLANNER_SETTINGS: PlannerSettings = {
   depositToFirstSpendMinutes: 1,
   spreadMinutes: 0,
   reusedPayerAddress: false,
+  denominationSplitEnabled: false,
+  windowPreset: "24h",
 };
 
 /** Exact settings of our own 2026-12-18 BSC mainnet proof — lets the Firewall honestly self-flag our own demo! */
@@ -88,6 +96,8 @@ export const MAINNET_DEMO_PLANNER_SETTINGS: PlannerSettings = {
   depositToFirstSpendMinutes: 1, // 125 BSC blocks (~56s) between deposit 140,090,452 and spend 140,090,577
   spreadMinutes: 0,
   reusedPayerAddress: false,
+  denominationSplitEnabled: false,
+  windowPreset: "24h",
 };
 
 export function evaluatePayrollPlan(
@@ -168,6 +178,15 @@ export function evaluatePayrollPlan(
     );
   }
 
+  const denominationSchedule = compileDenominationSplitAndSchedule({
+    lines,
+    windowPreset: settings.windowPreset,
+    decimals: 18,
+    feeBps: settings.feeBps,
+    baseFlatFeeWei: flatFee > 0n ? flatFee : 20_208_000_000_000_000n,
+    seed: `preview-only-${settings.period}-${settings.windowPreset}`,
+  });
+
   const firewall = evaluatePrivacyFirewall({
     lines,
     depositAmount,
@@ -179,6 +198,8 @@ export function evaluatePayrollPlan(
     spreadMinutes: settings.spreadMinutes,
     reusedPayerAddress: settings.reusedPayerAddress,
     unspentUtxoCount: settings.unspentUtxoCount,
+    denominationSplitApplied:
+      settings.denominationSplitEnabled && denominationSchedule.metrics.multiPayeeMixingAchieved,
     decimals: 18,
   });
 
@@ -273,6 +294,7 @@ export function evaluatePayrollPlan(
     journalCapTriggered,
     journalPreview,
     firewall,
+    denominationSchedule,
     recoveryState,
   };
 }

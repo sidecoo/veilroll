@@ -87,36 +87,36 @@
     "kind": "test",
     "chain": "bsc",
     "ref": "packages/core/test/core.test.ts",
-    "what": "@veilroll/core Vitest suite: 10/10 tests passing (zero-Hinkal pure-JS SHA-256 & 64-hex padding, BN254 Poseidon4, v1 + v2 2^8 padded payslips enforcing paddedDepth>=8, 3-tier AuditBundleV2 verifier with chainId/DoS/attestation/employer-binding invariants, data-backed BSC shallow-pool Privacy Firewall, lossless exact-wei Accounting CSV & formula-injection defense)",
-    "at": "2026-12-19T11:30:00Z"
+    "what": "@veilroll/core Vitest suite: 21/21 tests passing across 2 files (pure-JS SHA-256 & 64-hex padding, BN254 Poseidon4, v1 + v2 2^8 padded payslips enforcing paddedDepth>=8, 3-tier AuditBundleV2 verifier, offline Hinkal-API-Enclave Sigstore/DSSE ECDSA P-256 verifier, 2026-07 legacy-note py=e*nk double-spend proofs & invariants, anti-25 bps flatFee denomination splitter + Poisson scheduler, Corporate Legal Entity EIP-191 Delegation Certificates, zero-key @hinkal/mcp@0.0.8 Policy Guard, data-backed Privacy Firewall, and lossless accounting CSV)",
+    "at": "2026-12-23T16:40:00Z"
   },
   {
     "kind": "test",
     "chain": "bsc",
     "ref": "packages/audit/test/reconcile.test.ts",
-    "what": "@veilroll/audit Vitest suite: 174/174 tests passing across 11 files (reconciliation, deposit-siphon/relayer-fee/period-replay/BN254/G5-01 stealthAddress-ownership red-team regressions, SDK-vs-core Poseidon4 parity, zero-Hinkal-call & behavioral CLI canary redaction isolation across src/ and scripts/audit-live.ts, RFC 4180 CSV + fast-check properties, Merkle root parity, real BSC tx parsing)",
-    "at": "2026-12-19T11:30:00Z"
+    "what": "@veilroll/audit Vitest suite: 175/175 tests passing across 11 files (reconciliation, deposit-siphon/relayer-fee/period-replay/BN254/G5-01 stealthAddress-ownership/v3 duplicate-nullifier double-spend red-team regressions, SDK-vs-core Poseidon4 parity, zero-Hinkal-call & behavioral CLI canary redaction isolation across src/ and scripts/audit-live.ts, RFC 4180 CSV + fast-check properties, Merkle root parity, real BSC tx parsing)",
+    "at": "2026-12-23T16:40:00Z"
   },
   {
     "kind": "test",
     "chain": "bsc",
     "ref": "packages/runner/test/runner.test.ts",
-    "what": "@veilroll/runner Vitest suite: 39/39 tests passing across 3 files (exclusive O_CREAT|O_EXCL lockfile, verified-tx crash recovery, dual-armed gate, cumulative totalMax & 6-UTXO caps, shallow-pool Privacy Firewall plan advisories, fsync schema-validated journal, dual-RPC chainId/receipt checks)",
-    "at": "2026-12-19T11:30:00Z"
+    "what": "@veilroll/runner Vitest suite: 39/39 tests passing across 3 files (exclusive O_CREAT|O_EXCL lockfile, verified-tx crash recovery, dual-armed gate, cumulative totalMax & 6-UTXO caps, shallow-pool Privacy Firewall & denomination-split schedule plan advisories, fsync schema-validated journal, dual-RPC chainId/receipt checks)",
+    "at": "2026-12-23T16:40:00Z"
   },
   {
     "kind": "test",
     "chain": "bsc",
     "ref": "packages/mcp/test/mcp.test.ts",
-    "what": "@veilroll/mcp Vitest suite: 5/5 tests passing (3 zero-secret content-only offline MCP tools, strict untrusted_text prompt-injection quarantine incl. cliWarnings/schema/disclosure, esbuild dependency-graph isolation proving zero Hinkal/audit/fs imports, runtime network-block test)",
-    "at": "2026-12-19T11:30:00Z"
+    "what": "@veilroll/mcp Vitest suite: 7/7 tests passing (5 zero-secret content-only offline MCP tools incl. @hinkal/mcp@0.0.8 Policy Guard Bridge and Sigstore/Corporate Delegation verifier, hard key/mnemonic rejection, strict untrusted_text prompt-injection quarantine, esbuild dependency-graph isolation proving zero Hinkal/audit/fs imports, runtime network-block test)",
+    "at": "2026-12-23T16:40:00Z"
   },
   {
     "kind": "test",
     "chain": "bsc",
     "ref": "apps/web/src/__tests__/app.test.tsx",
-    "what": "@veilroll/web Vitest suite: 17/17 tests passing (single @veilroll/core engine with zero duplicate reconcileOffline, 3-tier live BSC mainnet bundle + 5 real-mainnet tamper attacks, real L001 v1 & v2 contractor slips with Expected Employer binding, self-red-flagging Privacy Firewall, 1,363-leaf 64-hex Merkle root alignment, zero duplicate crypto / zero external requests)",
-    "at": "2026-12-19T11:30:00Z"
+    "what": "@veilroll/web Vitest suite: 18/18 tests passing (single @veilroll/core engine with zero duplicate reconcileOffline, 3-tier live BSC mainnet bundle + 6 real-mainnet tamper attacks incl. Attack #6 Legacy-Note Double-Spend, offline Hinkal-API-Enclave Sigstore verifier, real L001 v1 & v2 contractor slips with Expected Employer binding + Corporate EIP-191 Delegation verifier, Anti-flatFee Denomination Splitter & Poisson scheduler, self-red-flagging Privacy Firewall, 1,363-leaf 64-hex Merkle root alignment, zero duplicate crypto / zero external requests)",
+    "at": "2026-12-23T16:40:00Z"
   },
   {
     "kind": "audit",
@@ -187,5 +187,33 @@
     "ref": "packages/audit/scripts/audit-live.ts",
     "what": "Live BSC mainnet offline @veilroll/audit reconciliation (blocks 140,090,440-140,091,110, dual RPC bsc-rpc.publicnode.com + bsc.rpc.blxrbdn.com): status PASS, L001 private PASS, L002 public PASS, nonPayroll 0, wei conservation difference 0, reportHash 8d9055ad4e40ebbbc4edf0ee6b20081ba8b5d1b592e4d064c77260c34fca08d1. Candid disclosure: during the 2026-12-18 proof run, the payer exported nullifyingKey via Hinkal SDK (prepareEthersHinkal, whose init hits Hinkal /monitor), while the offline @veilroll/audit reconciliation itself made 0 Hinkal API calls and ran without historical leaf-0 Merkle root verification (recorded as a warning because public RPCs prune historical logs). With the committed zero-private-key packages/audit/scripts/audit-live.ts (npm run audit:live -w packages/audit), an independent auditor with exported viewing keys (VEILROLL_NULLIFYING_KEY + VEILROLL_SPENDING_PUBKEY) runs with strictly 0 Hinkal API calls and optional --require-root-check.",
     "at": "2026-12-18T18:31:00Z"
+  },
+  {
+    "kind": "audit",
+    "chain": "bsc",
+    "ref": "packages/core/src/sigstore.ts",
+    "what": "Offline pure-JS Sigstore transparency verifier checking pinned Fulcio Intermediate CA (ECDSA P-384/SHA-384), pinned Rekor v1 SET (ECDSA P-256/SHA-256), leaf P-256, and exact enclaveApiGcp.yaml workflow SAN on the official 2026-12-21 Hinkal-Protocol/Hinkal-API-Enclave production snapshot (image sha256:d4ed869efecb61c83424cb0c62fdd1d6b1ea07eec76f2c1cabf13f8b7f5071dd, commit 5f83578d1651ca586882b5f3dd59c872ade8b185, Rekor logIndex 4,439,421,211)",
+    "at": "2026-12-23T16:55:00Z"
+  },
+  {
+    "kind": "audit",
+    "chain": "bsc",
+    "ref": "packages/core/src/legacy-note.ts",
+    "what": "Double-spend & nullifier-replay invariant auditor + BN254 py = e * nk modular-inverse explainer wired into @veilroll/core, @veilroll/audit, and Tamper Lab Attack #6 (pure shielded duplicate-nullifier replay)",
+    "at": "2026-12-23T16:55:00Z"
+  },
+  {
+    "kind": "audit",
+    "chain": "bsc",
+    "ref": "packages/core/src/scheduler.ts",
+    "what": "Advisory anti-25 bps flatFee Fixed-Denomination Splitter + CSPRNG Randomized Delay Scheduler (15m / 30m / 1h / 24h) breaking 1:1 single-tx salary inversion across multi-payee batches with exact extra-gas trade-off accounting and honest shallow-pool leg-summation disclosures",
+    "at": "2026-12-23T16:55:00Z"
+  },
+  {
+    "kind": "audit",
+    "chain": "bsc",
+    "ref": "packages/audit/scripts/sign-delegation.ts",
+    "what": "Offline EIP-191 Corporate Legal Entity Delegation Certificate signer (veilroll/v3/corporate-delegation) binding disposable single-period payer EOAs to corporate treasuries with expiry, token, budget, and expected-treasury binding enforcement",
+    "at": "2026-12-23T16:55:00Z"
   }
 ]

@@ -20,6 +20,12 @@ import {
   type SlipLineV2,
 } from "./manifest.js";
 import {
+  verifyCorporateDelegation,
+  type CorporateDelegationCert,
+  type CorporateDelegationVerification,
+} from "./delegation.js";
+import { auditDoubleSpendInvariants, type DoubleSpendAuditResult } from "./legacy-note.js";
+import {
   HINKAL_BSC,
   USDT_BSC,
   parseHinkalTx,
@@ -82,6 +88,8 @@ export interface AuditBundleV2 {
     fields: AuditorAttestationFields;
     signature: string;
   };
+  /** Optional corporate legal-entity EIP-191 delegation certificate binding the disposable period payer to a long-term treasury. */
+  corporateDelegation?: CorporateDelegationCert;
   /** Optional human disclosure notes (e.g. demo principal recovery). */
   disclosure?: string;
 }
@@ -152,6 +160,10 @@ export interface BundleVerificationResult {
       recomputedHash?: string;
       note: string;
     };
+    /** Post-July-2026 legacy-note double-spend & nullifier-replay invariant check. */
+    doubleSpendAudit: DoubleSpendAuditResult;
+    /** Optional corporate treasury EIP-191 delegation check when corporateDelegation is attached. */
+    corporateDelegation?: CorporateDelegationVerification;
     problems: string[];
   };
   /** Tier 2 (🔵): Canonical chain anchors (blocks & tx hashes) for one-click independent explorer cross-check. */
@@ -267,6 +279,7 @@ export function parseAuditBundleJson(rawText: string): AuditBundleV2 {
 export function verifyAuditBundle(
   bundle: AuditBundleV2,
   sourceLabel: "built-in-mainnet-proof" | "third-party-imported" = "third-party-imported",
+  opts?: { expectedTreasuryAddress?: string; freshPeriodWallet?: boolean },
 ): BundleVerificationResult {
   const bundleSha256 = computeBundleSha256(bundle);
   const t1Problems: string[] = [];
@@ -623,6 +636,43 @@ export function verifyAuditBundle(
     };
   });
 
+  // Post-July-2026 legacy-note double-spend & nullifier replay audit
+  const doubleSpendAudit = auditDoubleSpendInvariants({
+    txs: parsedList.map((x) => x.parsed),
+    observedTotals,
+    freshPeriodWallet: opts?.freshPeriodWallet ?? true,
+  });
+  for (const p of doubleSpendAudit.problems) t1Problems.push(p);
+
+  // Optional Corporate Legal Entity EIP-191 Delegation Certificate verification (enforces timestamp, token & optional treasury binding)
+  let corporateDelegation: CorporateDelegationVerification | undefined;
+  if (bundle.corporateDelegation !== undefined) {
+    const requiredBudget = lines.reduce((s, l) => s + l.amount, 0n);
+    const latestBlockTs = parsedList.reduce((maxTs, { header }) => {
+      try {
+        const ts = Number(BigInt(header.timestamp));
+        return Number.isSafeInteger(ts) && ts > maxTs ? ts : maxTs;
+      } catch {
+        return maxTs;
+      }
+    }, 0);
+    const primaryToken = lines[0]?.token;
+    corporateDelegation = verifyCorporateDelegation({
+      cert: bundle.corporateDelegation,
+      expectedPayerAddress: payerAddress || undefined,
+      expectedPeriod: bundle.auditEnvelope?.fields?.period,
+      expectedChainId: bundle.chainId,
+      expectedHinkalContract: hinkal,
+      expectedTreasuryAddress: opts?.expectedTreasuryAddress,
+      expectedToken: primaryToken,
+      requiredBudgetWei: requiredBudget > 0n ? requiredBudget : undefined,
+      atTimestampSec: latestBlockTs > 0 ? latestBlockTs : undefined,
+    });
+    if (!corporateDelegation.ok) {
+      for (const p of corporateDelegation.problems) t1Problems.push(`corporateDelegation: ${p}`);
+    }
+  }
+
   // Check optional CLI report hash integrity (explicitly labeled as tamper check, NOT re-audit)
   let cliReportHashIntegrity: BundleVerificationResult["tier1BrowserCrypto"]["cliReportHashIntegrity"] = {
     present: false,
@@ -722,6 +772,8 @@ export function verifyAuditBundle(
       observedTotals,
       unlistedPublicPayouts,
       cliReportHashIntegrity,
+      doubleSpendAudit,
+      ...(corporateDelegation ? { corporateDelegation } : {}),
       problems: t1Problems,
     },
     tier2ChainAnchors: {
@@ -766,6 +818,8 @@ export interface PaymentProofBundleV1 {
   slipSignature: string;
   /** Optional raw BSC mainnet tx + receipt + blockHeader proving actual on-chain payment! */
   paymentEvidence?: BundleRpcRecord;
+  /** Optional Corporate Legal Entity EIP-191 delegation certificate binding disposable period payer to corporate treasury. */
+  corporateDelegation?: CorporateDelegationCert;
   hinkalContract?: string;
   disclosure?: string;
 }
@@ -786,6 +840,7 @@ export interface PaymentProofBundleV2 {
   slipFields: SlipFieldsV2;
   slipSignature: string;
   paymentEvidence?: BundleRpcRecord;
+  corporateDelegation?: CorporateDelegationCert;
   hinkalContract?: string;
   disclosure?: string;
 }
@@ -822,6 +877,8 @@ export interface PaymentProofVerification {
     thresholdWei: bigint;
     meetsThreshold: boolean;
   };
+  /** Optional corporate delegation chain verification (Corporate Treasury -> Single-Period Payer -> Payslip). */
+  corporateDelegation?: CorporateDelegationVerification;
   problems: string[];
 }
 
@@ -845,7 +902,7 @@ export function parsePaymentProofJson(rawText: string): PaymentProofBundle {
 
 export function verifyPaymentProof(
   bundle: PaymentProofBundle,
-  opts?: { expectedPayerAddress?: string; minThresholdWei?: bigint },
+  opts?: { expectedPayerAddress?: string; expectedTreasuryAddress?: string; minThresholdWei?: bigint },
 ): PaymentProofVerification {
   const problems: string[] = [];
   const amountWei = BigInt(bundle.line.amountWei);
@@ -1009,6 +1066,35 @@ export function verifyPaymentProof(
 
   const slipSignatureOk = Boolean(payerSigner && sameAddr(payerSigner, bundle.slipFields.payerAddress));
 
+  let corporateDelegation: CorporateDelegationVerification | undefined;
+  if (bundle.corporateDelegation !== undefined) {
+    let refTs: number | undefined;
+    if (bundle.paymentEvidence?.blockHeader?.timestamp) {
+      try {
+        const parsedTs = Number(BigInt(bundle.paymentEvidence.blockHeader.timestamp));
+        if (Number.isSafeInteger(parsedTs) && parsedTs > 0) refTs = parsedTs;
+      } catch {
+        // fallback to wall clock in verifyCorporateDelegation
+      }
+    }
+    corporateDelegation = verifyCorporateDelegation({
+      cert: bundle.corporateDelegation,
+      expectedPayerAddress: bundle.slipFields.payerAddress,
+      expectedPeriod: bundle.slipFields.period,
+      expectedChainId: bundle.slipFields.chainId,
+      expectedHinkalContract: hinkal,
+      expectedTreasuryAddress: opts?.expectedTreasuryAddress,
+      expectedToken: token,
+      requiredBudgetWei: amountWei,
+      atTimestampSec: refTs,
+    });
+    if (!corporateDelegation.ok) {
+      problems.push(...corporateDelegation.problems.map((p) => `corporateDelegation: ${p}`));
+    }
+  } else if (opts?.expectedTreasuryAddress) {
+    problems.push("expectedTreasuryAddress provided but no corporateDelegation certificate is attached");
+  }
+
   return {
     ok: problems.length === 0 && slipOk && onChainPaymentOk,
     schema: bundle.schema,
@@ -1028,6 +1114,7 @@ export function verifyPaymentProof(
     poseidonCheck,
     anchor,
     thresholdCheck,
+    ...(corporateDelegation ? { corporateDelegation } : {}),
     problems,
   };
 }

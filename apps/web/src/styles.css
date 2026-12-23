@@ -692,6 +692,8 @@ body {
   font-size: 0.74rem;
   display: grid;
   gap: 0.25rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 
 .tri-check-box.tri-fail {
@@ -704,6 +706,12 @@ body {
   flex-wrap: wrap;
   gap: 0.4rem;
   justify-content: space-between;
+  min-inline-size: 0;
+}
+
+.tri-row > span {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 
 .tri-label {
@@ -734,8 +742,12 @@ body {
 /* Two-Column Split Layouts */
 .split-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
   gap: 1.25rem;
+}
+
+.split-grid > * {
+  min-inline-size: 0;
 }
 
 /* Footer */
@@ -772,7 +784,7 @@ body {
 /* Three-Tier Verification Grid & Bundle Dropzone */
 .tier-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
   gap: 1rem;
 }
 
@@ -784,6 +796,8 @@ body {
   display: flex;
   flex-direction: column;
   gap: 0.55rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 
 .tier-card.tier-1 {

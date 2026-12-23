@@ -1,3 +1,4 @@
+import { auditDoubleSpendInvariants } from "@veilroll/core/src/legacy-note.js";
 import { recomputeOutputCommitment } from "./commitment.js";
 import { verifyStealthAddress, type AccountNote, type SpendingPublicKey } from "./decrypt.js";
 import type { ManifestLine } from "./manifest.js";
@@ -229,6 +230,10 @@ export async function reconcile(input: ReconcileInput): Promise<ReconcileReport>
 
   // ---- 3. classify transactions
   const txs = [...txByHash.values()].sort((a, b) => (a.blockNumber ?? 0) - (b.blockNumber ?? 0) || (a.txHash < b.txHash ? -1 : 1));
+
+  // Post-July-2026 legacy-note double-spend & nullifier replay invariant check across all audited txs
+  const dsAudit = auditDoubleSpendInvariants({ txs });
+  for (const p of dsAudit.problems) fail(p);
   const spendTxs: ParsedHinkalTx[] = [];
   const inflow = new Map<string, bigint>();
   const opening = new Map<string, bigint>();

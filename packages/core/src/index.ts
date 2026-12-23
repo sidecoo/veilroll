@@ -5,3 +5,8 @@ export * from "./txparse.js";
 export * from "./bundle.js";
 export * from "./firewall.js";
 export * from "./csv.js";
+export * from "./sigstore.js";
+export * from "./legacy-note.js";
+export * from "./scheduler.js";
+export * from "./delegation.js";
+export * from "./mcp-guard.js";

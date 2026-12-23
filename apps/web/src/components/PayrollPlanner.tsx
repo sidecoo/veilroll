@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-import { formatTokenAmount } from "@veilroll/core/src/index.js";
-import { DEFAULT_PAYROLL_CSV } from "../lib/auditor";
+import { formatExactWeiDecimal, formatTokenAmount, type DelayWindowPreset } from "@veilroll/core/src/index.js";
+import { DEFAULT_PAYROLL_CSV, NON_ROUND_PAYROLL_CSV } from "../lib/auditor";
 import {
   DEFAULT_PLANNER_SETTINGS,
   MAINNET_DEMO_PLANNER_SETTINGS,
@@ -10,6 +10,8 @@ import {
 } from "../lib/planner";
 import { MAINNET_AUDIT_BUNDLE_2026_12_18 } from "../data/mainnetProofBundle";
 import { LIVE_MAINNET_PROOF } from "../data/verifiedEvidence";
+
+const DELAY_WINDOWS: DelayWindowPreset[] = ["15m", "30m", "1h", "24h"];
 
 const CRASH_SCENARIOS: { id: CrashScenario; label: string }[] = [
   { id: "clean", label: "Normal Completion" },
@@ -121,6 +123,29 @@ export function PayrollPlanner() {
           </button>
           <button
             type="button"
+            className="btn"
+            data-testid="load-non-round-salaries"
+            onClick={() => {
+              setDemoSelfAuditActive(false);
+              setCsvText(NON_ROUND_PAYROLL_CSV);
+              setSettings((prev) => ({
+                ...prev,
+                perLineMaxUsdt: "5000",
+                totalMaxUsdt: "10000",
+                depositUsdt: "6000",
+                denominationSplitEnabled: true,
+                windowPreset: "24h",
+                publicRefundToPayer: false,
+                publicTreasuryFunding: false,
+                depositToFirstSpendMinutes: 1440,
+                spreadMinutes: 1440,
+              }));
+            }}
+          >
+            Load Non-Round Salaries ($1,347 / $2,890) + Auto-Split
+          </button>
+          <button
+            type="button"
             className="btn btn-subtle"
             onClick={() => {
               setDemoSelfAuditActive(false);
@@ -130,6 +155,8 @@ export function PayrollPlanner() {
                 publicTreasuryFunding: false,
                 depositToFirstSpendMinutes: 1440,
                 spreadMinutes: 720,
+                denominationSplitEnabled: true,
+                windowPreset: "24h",
               }));
             }}
           >
@@ -230,6 +257,162 @@ export function PayrollPlanner() {
               ))}
             </tbody>
           </table>
+        </div>
+      </section>
+
+      {/* Anti-25 bps flatFee Fixed-Denomination Auto-Splitter & Poisson Randomized Delay Compiler */}
+      <section className="ledger-card" aria-labelledby="splitter-heading">
+        <div className="ledger-card-header">
+          <div>
+            <h3 id="splitter-heading" className="ledger-card-title">
+              Anti-25 bps <span className="mono">flatFee</span> Denomination Splitter &amp; Poisson Randomized Scheduler
+            </h3>
+            <p className="ledger-card-subtitle">
+              Mitigates single-transaction BSC mainnet <span className="mono">flatFee</span> salary inversion (proven on{" "}
+              <span className="mono">L001</span>, <span className="mono">0xad37…ce3d</span>) by decomposing arbitrary private
+              salaries into standard denomination buckets (<span className="mono">{plan.denominationSchedule.bucketsUsedLabels.join(" / ")} USDT</span>)
+              shuffled across Hinkal&apos;s <span className="mono">15m / 30m / 1h / 24h</span> randomized delay presets (advisory plan; multi-payee mixing required against leg summation).
+            </p>
+          </div>
+          <span
+            className={`stamp ${settings.denominationSplitEnabled && plan.denominationSchedule.metrics.multiPayeeMixingAchieved ? "stamp-pass" : "stamp-warn"}`}
+            data-testid="splitter-inversion-badge"
+          >
+            1-TX SALARY INVERSION: {plan.denominationSchedule.metrics.singleTxExactSalaryExposedBeforePct}% →{" "}
+            {settings.denominationSplitEnabled
+              ? `${plan.denominationSchedule.metrics.singleTxExactSalaryExposedAfterPct}% (ADVISORY SPLIT)`
+              : `${plan.denominationSchedule.metrics.singleTxExactSalaryExposedBeforePct}% (SPLIT OFF)`}
+          </span>
+        </div>
+
+        <div className="control-bar" style={{ marginBlockEnd: "0.9rem" }} role="group" aria-label="Poisson delay window selector">
+          <label style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", fontSize: "0.85rem", fontWeight: 600 }}>
+            <input
+              type="checkbox"
+              style={{ width: "auto" }}
+              data-testid="toggle-denomination-split"
+              checked={settings.denominationSplitEnabled}
+              onChange={(e) => update("denominationSplitEnabled", e.target.checked)}
+            />
+            Enable Fixed-Denomination Auto-Split
+          </label>
+          <span className="metric-label" style={{ marginInlineStart: "0.5rem" }}>
+            Poisson Window:
+          </span>
+          {DELAY_WINDOWS.map((w) => (
+            <button
+              key={w}
+              type="button"
+              className={settings.windowPreset === w ? "btn btn-active" : "btn btn-subtle"}
+              data-testid={`poisson-window-${w}`}
+              onClick={() => update("windowPreset", w)}
+            >
+              {w}
+            </button>
+          ))}
+        </div>
+
+        <div className="metric-grid" style={{ marginBlockEnd: "1rem" }}>
+          <div className="metric-box">
+            <span className="metric-label">1-Tx Salary Inversion Risk</span>
+            <span
+              className="metric-value"
+              style={{
+                color:
+                  settings.denominationSplitEnabled && plan.denominationSchedule.metrics.singleTxExactSalaryExposedAfterPct === 0
+                    ? "var(--pass)"
+                    : "var(--fail)",
+              }}
+            >
+              {plan.denominationSchedule.metrics.singleTxExactSalaryExposedBeforePct}% →{" "}
+              {settings.denominationSplitEnabled
+                ? `${plan.denominationSchedule.metrics.singleTxExactSalaryExposedAfterPct}%`
+                : `${plan.denominationSchedule.metrics.singleTxExactSalaryExposedBeforePct}%`}
+            </span>
+            <span className="metric-note">
+              Single-tx only (multi-payee mixing:{" "}
+              {plan.denominationSchedule.metrics.multiPayeeMixingAchieved ? "ACTIVE ≥2 payees" : "NEEDS ≥2 payees + ≥1h"}; live CLI pays signed manifest)
+            </span>
+          </div>
+          <div className="metric-box">
+            <span className="metric-label">Compiled Standard Legs</span>
+            <span className="metric-value">
+              {plan.denominationSchedule.originalLineCount} → {plan.denominationSchedule.compiledLegCount} legs
+            </span>
+            <span className="metric-note">
+              Bucket reuse ratio: {plan.denominationSchedule.metrics.bucketReuseRatio}× across{" "}
+              {plan.denominationSchedule.metrics.afterUniqueBucketSizes} bucket size(s)
+            </span>
+          </div>
+          <div className="metric-box">
+            <span className="metric-label">BSC Empirical Candidate Lift</span>
+            <span className="metric-value" style={{ color: "var(--pass)" }}>
+              {plan.denominationSchedule.metrics.empiricalBeforeMedianCandidates} →{" "}
+              {plan.denominationSchedule.metrics.empiricalAfterMedianCandidates} deposits (
+              {plan.denominationSchedule.metrics.timingCandidateGainMultiplier}×)
+            </span>
+            <span className="metric-note">
+              At {plan.denominationSchedule.windowPreset}: {plan.denominationSchedule.metrics.empiricalAfterPctLe3Candidates}%
+              spends ≤3 candidates
+            </span>
+          </div>
+          <div className="metric-box">
+            <span className="metric-label">Extra Gas Overhead (Trade-Off)</span>
+            <span className="metric-value">
+              +{formatTokenAmount(plan.denominationSchedule.metrics.extraFlatFeeOverheadWei)} USDT
+            </span>
+            <span className="metric-note">25 bps fee is invariant; only flat gas scales with legs</span>
+          </div>
+        </div>
+
+        <div tabIndex={0} role="region" aria-labelledby="poisson-schedule-caption" className="table-wrapper">
+          <table className="data-table">
+            <caption id="poisson-schedule-caption">
+              Compiled Shuffled Poisson Schedule ({plan.denominationSchedule.compiledLegCount} legs · Window{" "}
+              {plan.denominationSchedule.windowPreset} · Deterministic Seed)
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Leg</th>
+                <th scope="col">Source Line</th>
+                <th scope="col">Rail</th>
+                <th scope="col" className="align-right">
+                  Denomination Bucket
+                </th>
+                <th scope="col" className="align-right">
+                  Poisson Offset
+                </th>
+                <th scope="col" className="align-right">
+                  Public flatFee (Est.)
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {plan.denominationSchedule.legs.slice(0, 14).map((lg) => (
+                <tr key={lg.legId}>
+                  <th scope="row" className="mono">
+                    #{lg.legIndex} {lg.legId}
+                  </th>
+                  <td data-label="Source Line">{lg.sourcePayee}</td>
+                  <td data-label="Rail" className="mono">
+                    {lg.method}
+                  </td>
+                  <td data-label="Bucket" className="mono align-right">
+                    {lg.bucketLabel}
+                  </td>
+                  <td data-label="Poisson Offset" className="mono align-right">
+                    T+{lg.offsetMinutes}m (+{lg.interArrivalMinutes}m)
+                  </td>
+                  <td data-label="Public flatFee" className="mono align-right">
+                    {formatExactWeiDecimal(lg.estimatedPublicFlatFeeWei, 18).slice(0, 10)} USDT
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="notice notice-pass" style={{ marginBlockStart: "0.75rem", fontSize: "0.82rem" }}>
+          <strong>Surplus Hygiene:</strong> {plan.denominationSchedule.keepSurplusShieldedRecommendation}
         </div>
       </section>
 

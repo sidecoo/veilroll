@@ -1,15 +1,17 @@
 import { useMemo, useState, type ChangeEvent, type DragEvent } from "react";
 import {
+  OFFICIAL_HINKAL_ENCLAVE_SNAPSHOT,
   USDT_BSC,
   buildAccountingCsv,
   formatExactWeiDecimal,
   parseAuditBundleJson,
   sameAddr,
   verifyAuditBundle,
+  verifyEnclaveAttestation,
   type AccountingCsvRow,
   type AuditBundleV2,
 } from "@veilroll/core/src/index.js";
-import { CHEAT_OPTIONS, applyMainnetBundleCheat, type CheatId } from "../lib/auditor";
+import { CHEAT_OPTIONS, LEGACY_DOUBLE_SPEND_MATH_DEMO, applyMainnetBundleCheat, type CheatId } from "../lib/auditor";
 import { MAINNET_AUDIT_BUNDLE_2026_12_18 } from "../data/mainnetProofBundle";
 import { MERKLE_ROOT_PROOF } from "../data/verifiedEvidence";
 
@@ -52,6 +54,26 @@ export function AuditorWorkbench() {
   const [importError, setImportError] = useState<string | null>(null);
   const [importedBundle, setImportedBundle] = useState<AuditBundleV2 | null>(null);
   const [exportNote, setExportNote] = useState<string | null>(null);
+
+  // Hinkal-API-Enclave Sigstore transparency verifier state
+  const [enclaveMode, setEnclaveMode] = useState<"official" | "tamper_digest" | "tamper_sig" | "custom">("official");
+  const [customDigestTxt, setCustomDigestTxt] = useState<string>(OFFICIAL_HINKAL_ENCLAVE_SNAPSHOT.digestTxt);
+  const [customBundleJson, setCustomBundleJson] = useState<string>(OFFICIAL_HINKAL_ENCLAVE_SNAPSHOT.bundleJson);
+
+  const enclaveResult = useMemo(() => {
+    let digestTxt: string = OFFICIAL_HINKAL_ENCLAVE_SNAPSHOT.digestTxt;
+    let bundleJson: string = OFFICIAL_HINKAL_ENCLAVE_SNAPSHOT.bundleJson;
+    if (enclaveMode === "tamper_digest") {
+      digestTxt = digestTxt.replace("d4ed869e", "deadbeef");
+    } else if (enclaveMode === "tamper_sig") {
+      const parsed = JSON.parse(bundleJson) as { base64Signature: string };
+      bundleJson = JSON.stringify({ ...parsed, base64Signature: parsed.base64Signature.slice(0, -4) + "AAAA" });
+    } else if (enclaveMode === "custom") {
+      digestTxt = customDigestTxt;
+      bundleJson = customBundleJson;
+    }
+    return verifyEnclaveAttestation({ digestTxt, bundleJson });
+  }, [enclaveMode, customDigestTxt, customBundleJson]);
 
   const activeBundle: AuditBundleV2 | null = useMemo(() => {
     if (mode === "mainnet_bundle") {
@@ -266,7 +288,7 @@ export function AuditorWorkbench() {
               setExportNote(null);
             }}
           >
-            Live BSC Mainnet Proof + 5-Attack Tamper Lab
+            Live BSC Mainnet Proof + 6-Attack Tamper Lab
           </button>
           <button
             type="button"
@@ -438,6 +460,14 @@ export function AuditorWorkbench() {
                         : "NOT ATTACHED"}
                     </strong>
                   </li>
+                  <li>
+                    Post-July-2026 Double-Spend Invariant:{" "}
+                    <strong data-testid="tier1-double-spend-status">
+                      {bundleResult.tier1BrowserCrypto.doubleSpendAudit.ok
+                        ? `PASS (${bundleResult.tier1BrowserCrypto.doubleSpendAudit.uniqueNullifiers} unique nullifiers, 0 drain)`
+                        : "INTERCEPTED (DOUBLE-SPEND / DRAIN)"}
+                    </strong>
+                  </li>
                 </ul>
               </div>
 
@@ -542,6 +572,38 @@ export function AuditorWorkbench() {
                 </ul>
               </div>
             </div>
+
+            {activeCheat === "legacy_note_double_spend" && (
+              <div className="notice notice-fail" style={{ marginBlockStart: "0.9rem" }} data-testid="legacy-double-spend-proof">
+                <strong>2026-07 $797K Hinkal Legacy-Note Double-Spend Proof (BN254 Field Arithmetic):</strong>
+                <div className="tri-check-box" style={{ marginBlockStart: "0.5rem" }}>
+                  <div className="tri-row">
+                    <span className="tri-label">Legacy Product Collision (e&apos;·nk&apos; = e·nk mod p)</span>
+                    <span>
+                      {LEGACY_DOUBLE_SPEND_MATH_DEMO.productCollision ? "TRUE (k = 7, identical Merkle leaf)" : "FALSE"}
+                    </span>
+                  </div>
+                  <div className="tri-row">
+                    <span className="tri-label">Legacy Commitment (Orig == Forged)</span>
+                    <span>{shortHex(LEGACY_DOUBLE_SPEND_MATH_DEMO.legacyCommitmentOriginal, 16, 10)} (COLLIDES)</span>
+                  </div>
+                  <div className="tri-row">
+                    <span className="tri-label">Nullifier Original vs. Forged (nk&apos; = nk·7)</span>
+                    <span>
+                      {shortHex(LEGACY_DOUBLE_SPEND_MATH_DEMO.nullifierOriginal, 12, 6)} ≠{" "}
+                      {shortHex(LEGACY_DOUBLE_SPEND_MATH_DEMO.nullifierForged, 12, 6)} (BYPASSES LEGACY)
+                    </span>
+                  </div>
+                  <div className="tri-row">
+                    <span className="tri-label">Post-July-2026 nk-Bound Commitment</span>
+                    <span>
+                      {shortHex(LEGACY_DOUBLE_SPEND_MATH_DEMO.nkBoundCommitmentOriginal, 12, 6)} ≠{" "}
+                      {shortHex(LEGACY_DOUBLE_SPEND_MATH_DEMO.nkBoundCommitmentForged, 12, 6)} (SUBSTITUTION BLOCKED)
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {bundleResult.tier1BrowserCrypto.problems.length > 0 && (
               <div className="notice notice-fail" style={{ marginBlockStart: "0.9rem" }} role="alert" data-testid="tier1-problems">
@@ -762,6 +824,145 @@ export function AuditorWorkbench() {
           </section>
         </>
       )}
+
+      {/* Official Hinkal-API-Enclave Offline Sigstore / Cosign Transparency Verifier */}
+      <section className="ledger-card" aria-labelledby="enclave-sigstore-heading">
+        <div className="ledger-card-header">
+          <div>
+            <h3 id="enclave-sigstore-heading" className="ledger-card-title">
+              Hinkal-API-Enclave Offline Sigstore Transparency Verifier
+            </h3>
+            <p className="ledger-card-subtitle">
+              Verifies Hinkal&apos;s official <span className="mono">Hinkal-Protocol/Hinkal-API-Enclave</span> production{" "}
+              <span className="mono">digest.txt</span> + <span className="mono">bundle.json</span> (pure-JS ECDSA P-256 +
+              ASN.1 DER Fulcio OIDC + Rekor SHA-256 parity) with <strong>zero outbound network calls</strong>.
+            </p>
+          </div>
+          <span
+            className={`stamp ${enclaveResult.ok ? "stamp-pass" : "stamp-fail"}`}
+            data-testid="enclave-attestation-status"
+          >
+            {enclaveResult.ok ? "SIGSTORE VERIFIED (PINNED FULCIO CA + REKOR V1)" : "ATTESTATION FAILED"}
+          </span>
+        </div>
+
+        <div className="control-bar no-print" role="group" aria-label="Enclave attestation verifier presets">
+          <button
+            type="button"
+            className={enclaveMode === "official" ? "btn btn-active" : "btn"}
+            data-testid="enclave-mode-official"
+            onClick={() => setEnclaveMode("official")}
+          >
+            Official 2026-12-21 Production Snapshot
+          </button>
+          <button
+            type="button"
+            className={enclaveMode === "tamper_digest" ? "btn btn-danger-active" : "btn btn-subtle"}
+            data-testid="enclave-mode-tamper-digest"
+            onClick={() => setEnclaveMode("tamper_digest")}
+          >
+            Tamper Image Digest
+          </button>
+          <button
+            type="button"
+            className={enclaveMode === "tamper_sig" ? "btn btn-danger-active" : "btn btn-subtle"}
+            data-testid="enclave-mode-tamper-sig"
+            onClick={() => setEnclaveMode("tamper_sig")}
+          >
+            Corrupt ECDSA P-256 Sig
+          </button>
+          <button
+            type="button"
+            className={enclaveMode === "custom" ? "btn btn-active" : "btn btn-subtle"}
+            onClick={() => setEnclaveMode("custom")}
+          >
+            Import Custom digest.txt + bundle.json
+          </button>
+        </div>
+
+        {enclaveMode === "custom" && (
+          <div className="split-grid no-print" style={{ marginBlockStart: "0.85rem" }}>
+            <div className="field">
+              <label htmlFor="custom-digest-txt">digest.txt (2 lines: sha256:... + git commit SHA)</label>
+              <textarea
+                id="custom-digest-txt"
+                value={customDigestTxt}
+                onChange={(e) => setCustomDigestTxt(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="custom-bundle-json">bundle.json (Sigstore cosign or v0.3 DSSE JSON)</label>
+              <textarea
+                id="custom-bundle-json"
+                value={customBundleJson}
+                onChange={(e) => setCustomBundleJson(e.target.value)}
+              />
+            </div>
+          </div>
+        )}
+
+        <div className={`tri-check-box ${enclaveResult.ok ? "" : "tri-fail"}`} style={{ marginBlockStart: "0.9rem" }}>
+          <div className="tri-row">
+            <span className="tri-label">Deployed Enclave Image Digest</span>
+            <span>{enclaveResult.imageDigest ?? "invalid"}</span>
+          </div>
+          <div className="tri-row">
+            <span className="tri-label">Signed Git Commit SHA (digest.txt == Fulcio OID 57264.1.13)</span>
+            <span>
+              {enclaveResult.gitCommitSha ?? "invalid"} ({enclaveResult.checks.commitShaMatched ? "EXACT MATCH" : "MISMATCH"})
+            </span>
+          </div>
+          <div className="tri-row">
+            <span className="tri-label">Pure-JS ECDSA P-256 Artifact Signature over digest.txt</span>
+            <span>{enclaveResult.checks.ecdsaP256SignatureOk ? "VALID (secp256r1 / SHA-256)" : "FAILED"}</span>
+          </div>
+          <div className="tri-row">
+            <span className="tri-label">Pinned Fulcio Intermediate CA Cert Sig (ECDSA P-384 / SHA-384)</span>
+            <span>{enclaveResult.checks.fulcioCaSignatureOk ? "VALID (O=sigstore.dev, blocks self-signed)" : "FAILED"}</span>
+          </div>
+          <div className="tri-row">
+            <span className="tri-label">Pinned Rekor v1 SET Signature (ECDSA P-256 / SHA-256)</span>
+            <span>{enclaveResult.checks.rekorSetSignatureOk ? "VALID (logID c0d23d6a…801d)" : "FAILED"}</span>
+          </div>
+          <div className="tri-row">
+            <span className="tri-label">Rekor HashedRekord SHA-256 &amp; Ephemeral Cert Window</span>
+            <span>
+              logIndex {enclaveResult.rekorLogIndex?.toLocaleString() ?? "—"} ·{" "}
+              {enclaveResult.rekorIntegratedAtUtc ?? "—"} (
+              {enclaveResult.checks.payloadDigestMatched && enclaveResult.checks.rekorWindowOk ? "MATCH" : "FAIL"})
+            </span>
+          </div>
+          <div className="tri-row">
+            <span className="tri-label">Exact Hinkal Enclave Workflow SAN &amp; OIDC Issuer</span>
+            <span>
+              {enclaveResult.workflowUri ? shortHex(enclaveResult.workflowUri, 44, 24) : "—"} (
+              {enclaveResult.checks.fulcioIdentityOk ? "enclaveApiGcp.yaml · GitHub OIDC" : "UNTRUSTED"})
+            </span>
+          </div>
+        </div>
+
+        {enclaveResult.problems.length > 0 && (
+          <div className="notice notice-fail" style={{ marginBlockStart: "0.75rem" }} role="alert">
+            <strong>Attestation Verification Failures:</strong>
+            <ul style={{ margin: "0.35rem 0 0", paddingInlineStart: "1.2rem" }}>
+              {enclaveResult.problems.map((p, i) => (
+                <li key={i} className="mono" style={{ fontSize: "0.8rem" }}>
+                  {p}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div className="notice notice-warn" style={{ marginBlockStart: "0.75rem" }}>
+          <strong>Candid Offline Static Trust-Root Boundaries:</strong>
+          <ul style={{ margin: "0.35rem 0 0", paddingInlineStart: "1.2rem", fontSize: "0.82rem" }}>
+            {enclaveResult.offlineTrustBoundaries.map((b, i) => (
+              <li key={i}>{b}</li>
+            ))}
+          </ul>
+        </div>
+      </section>
 
       {/* Full-Tree Leaf-0 On-Chain Merkle Root Reconstruction Proof (64-hex padded!) */}
       <section className="ledger-card" aria-labelledby="merkle-heading">

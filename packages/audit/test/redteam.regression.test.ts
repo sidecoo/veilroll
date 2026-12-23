@@ -697,4 +697,58 @@ describe("G5-01: Forged stealthAddress encrypted to payer encryptionKey (sealed 
     expect(rChecked.conservation[0]!.closing).toBe(0n);
   });
 });
+
+describe("v3 H1: July-2026 Legacy-Note Double-Spend & Duplicate Nullifier Replay Regression", () => {
+  it("reconcile() FAILS closed when two spend transactions replay the same nullifier (DOUBLE_SPEND_NULLIFIER_REPLAY)", async () => {
+    const depTx = baseTx({
+      blockNumber: 10,
+      from: PAYER,
+      depositsIn: [{ token: getAddress(USDT), from: PAYER, to: HINKAL_BSC, amount: 100n, logIndex: 1 }],
+      circom: circomStub(T, [{ commitment: 1000n, emitted: true }], RELAY, 100n),
+    });
+    const spend1 = baseTx({
+      txHash: "0x" + "1a".repeat(32),
+      blockNumber: 11,
+      nullified: [5555n],
+      circom: { ...circomStub(T + 1n, []), inputNullifiers: [5555n] },
+      payouts: [tr(ALICE, 100, 2)],
+      relayerFees: [],
+    });
+    const spend2 = baseTx({
+      txHash: "0x" + "2b".repeat(32),
+      blockNumber: 12,
+      nullified: [5555n],
+      circom: { ...circomStub(T + 2n, []), inputNullifiers: [5555n] },
+      payouts: [tr("0x000000000000000000000000000000000000b0b0", 100, 3)],
+      relayerFees: [],
+    });
+    const depNote = {
+      amount: 100n,
+      token: getAddress(USDT),
+      stealthAddress: "0x" + "11".repeat(32),
+      timeStamp: T,
+      H0: [1n, 2n] as [bigint, bigint],
+      commitment: 1000n,
+      nullifier: 5555n,
+      kind: "sealed" as const,
+      stealthVerified: true,
+      createdTx: depTx.txHash,
+      createdBlock: 10,
+      leafIndex: 1n,
+      spentTx: spend1.txHash,
+      spentBlock: 11,
+    };
+    const report = await reconcile({
+      lines: [mkLine({ seq: 1, address: ALICE, amount: 100n })],
+      notes: [depNote],
+      txs: [depTx, spend1, spend2],
+      completeness: { complete: true, problems: [] },
+      payerAddress: PAYER,
+      relayList: [RELAY],
+      preconditions: { signatureOk: true, rootOk: true },
+    });
+    expect(report.status).toBe("FAIL");
+    expect(report.reasons.join(" ")).toContain("DOUBLE_SPEND_NULLIFIER_REPLAY");
+  });
+});
 void TOPIC_NEW_COMMITMENT;
