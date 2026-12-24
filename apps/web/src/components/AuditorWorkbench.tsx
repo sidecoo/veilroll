@@ -264,16 +264,20 @@ export function AuditorWorkbench() {
         <div className="ledger-card-header">
           <div>
             <h2 id="mainnet-hero-heading" className="ledger-card-title">
-              Live BSC Mainnet Payroll Proof &amp; 4/4 Hinkal Pattern Integration
+              Live BSC Mainnet Proof — 4/4 Hinkal Patterns LIVE (6 Real Mainnet Txs)
             </h2>
             <p className="ledger-card-subtitle">
-              Real BNB Smart Chain Mainnet payroll transactions (<span className="mono">chainId 56</span>,{" "}
-              <span className="mono">0x7cb6…Cfa4</span>) reconciled offline with <strong>0 wei delta</strong>,{" "}
-              <strong>0 Hinkal API calls</strong>, pinned <span className="mono">Hinkal-API-Enclave</span> Sigstore verification,
-              and post-July-2026 <span className="mono">py = e·nk</span> double-spend guards.
+              All 4 Hinkal privacy patterns executed live on BNB Smart Chain Mainnet (<span className="mono">chainId 56</span>,{" "}
+              <span className="mono">0x7cb6…Cfa4</span> &amp; <span className="mono">DepositOnChainUtxos 0x5c67…02B0</span>) and
+              reconciled offline with <strong>0 wei delta</strong>, <strong>0 Hinkal API calls</strong>, pinned{" "}
+              <span className="mono">Hinkal-API-Enclave</span> Sigstore verification, and post-July-2026{" "}
+              <span className="mono">py = e·nk</span> double-spend guards.
             </p>
           </div>
           <div className="control-bar">
+            <span className="stamp stamp-pass" data-testid="hero-live-patterns-badge">
+              4/4 LIVE BSC MAINNET · 6 TXS
+            </span>
             <span className="stamp stamp-pass" data-testid="hero-sigstore-badge">
               SIGSTORE: {enclaveResult.ok ? "FULCIO P-384 + REKOR P-256 VERIFIED" : "CHECK FAILED"}
             </span>
@@ -293,17 +297,26 @@ export function AuditorWorkbench() {
                 {p.title}
               </span>
               <span className="metric-note">
-                <span className={`stamp ${p.status === "LIVE_MAINNET" ? "stamp-pass" : "stamp-neutral"}`} style={{ fontSize: "0.66rem", padding: "0.1rem 0.35rem" }}>
+                <span className="stamp stamp-pass" style={{ fontSize: "0.66rem", padding: "0.1rem 0.35rem" }}>
                   {p.statusLabel}
                 </span>{" "}
-                {p.txHash ? (
-                  <a href={`https://bscscan.com/tx/${p.txHash}`} target="_blank" rel="noopener noreferrer" className="mono">
-                    {shortHex(p.txHash, 10, 6)} ↗
-                  </a>
-                ) : (
-                  <a href={`https://bscscan.com/address/${p.contractAddress}`} target="_blank" rel="noopener noreferrer" className="mono">
-                    {shortHex(p.contractAddress!, 10, 6)} ↗
-                  </a>
+                <a href={`https://bscscan.com/tx/${p.txHash}`} target="_blank" rel="noopener noreferrer" className="mono">
+                  {p.primaryTxLabel ? `${p.primaryTxLabel}: ` : ""}
+                  {shortHex(p.txHash, 10, 6)} ↗
+                </a>
+                {p.secondaryTxHash && (
+                  <>
+                    {" · "}
+                    <a
+                      href={`https://bscscan.com/tx/${p.secondaryTxHash}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mono"
+                    >
+                      {p.secondaryTxLabel ? `${p.secondaryTxLabel}: ` : ""}
+                      {shortHex(p.secondaryTxHash, 10, 6)} ↗
+                    </a>
+                  </>
                 )}
               </span>
               <span className="metric-note" style={{ marginTop: "0.15rem" }}>

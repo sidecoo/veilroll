@@ -115,12 +115,13 @@ export function PayrollPlanner() {
         </div>
 
         <div className="notice notice-pass" data-testid="mainnet-proof-completed-banner">
-          <strong>Live BSC Mainnet End-to-End Proof Completed ({LIVE_MAINNET_PROOF.period}):</strong>{" "}
+          <strong>Live BSC Mainnet End-to-End Proof Completed (4/4 Hinkal Patterns · 6 Real Mainnet Txs):</strong>{" "}
           <span className="stamp stamp-pass" style={{ marginInline: "0.35rem" }}>
             {LIVE_MAINNET_PROOF.status}
           </span>{" "}
-          Executed 4 real BSC Mainnet transactions via dual-armed CLI (<span className="mono">VEILROLL_ARMED=1</span> +{" "}
-          <span className="mono">generateProofRemotely: false</span>) and reconciled offline with{" "}
+          Executed 6 real BSC Mainnet transactions via dual-armed CLI (<span className="mono">VEILROLL_ARMED=1</span> +{" "}
+          <span className="mono">generateProofRemotely: false</span>) covering 4-tx payroll ({LIVE_MAINNET_PROOF.period}) + 2-tx
+          Private Routing (<span className="mono">depositAndWithdraw</span>, $0.0452 net fee) and reconciled offline with{" "}
           <strong>0 Hinkal API calls</strong>, <strong>0 wei delta</strong>, and{" "}
           <strong>{LIVE_MAINNET_PROOF.rootCheckLeaves.toLocaleString()}-leaf on-chain Merkle root match</strong> at block{" "}
           {LIVE_MAINNET_PROOF.rootCheckBlock.toLocaleString()}.{" "}

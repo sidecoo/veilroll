@@ -42,7 +42,7 @@
 All packages pass strict TypeScript typechecking, unit/property/regression test suites, single-source consistency verification, and production static build with zero outbound Hinkal requests:
 
 - `npm run typecheck` (root): `@veilroll/core` + `@veilroll/audit` + `@veilroll/runner` + `@veilroll/mcp` (`tsc --noEmit`) — **0 errors**
-- `npm test` (root): `@veilroll/core` (**22 / 22** across 2 files) + `@veilroll/audit` (**178 / 178** across 12 files) + `@veilroll/runner` (**42 / 42** across 4 files) + `@veilroll/mcp` (**7 / 7**) = **249 / 249 passed**
+- `npm test` (root): `@veilroll/core` (**22 / 22** across 2 files) + `@veilroll/audit` (**179 / 179** across 12 files) + `@veilroll/runner` (**42 / 42** across 4 files) + `@veilroll/mcp` (**7 / 7**) = **250 / 250 passed**
 - `cd apps/web && npm run typecheck && npm test && npm run build`: `@veilroll/web` (**19 / 19** passed), Vite production bundle built cleanly.
 - `npm run verify:consistency` (root): all single-source cross-file, CSP, zero-duplicate-engine, banned-test-key, and secret-canary checks passed.
-- Combined automated test total: **268 / 268 passed**.
+- Combined automated test total: **269 / 269 passed**.

@@ -165,10 +165,14 @@ describe("Role-Based 4-Tab UI Rendering & Interactive Workflows", () => {
 
     // Tab 01: Auditor — First-fold 4/4 Hinkal pattern strip + real 2026-12-18 BSC mainnet 3-tier verification + Tamper Lab
     expect(screen.getByTestId("mainnet-hero-strip")).toBeInTheDocument();
-    expect(screen.getByTestId("hinkal-pattern-public-to-shielded")).toBeInTheDocument();
-    expect(screen.getByTestId("hinkal-pattern-shielded-to-shielded")).toBeInTheDocument();
-    expect(screen.getByTestId("hinkal-pattern-shielded-to-public")).toBeInTheDocument();
-    expect(screen.getByTestId("hinkal-pattern-public-to-public")).toBeInTheDocument();
+    expect(screen.getByTestId("hero-live-patterns-badge")).toHaveTextContent(/4\/4 LIVE BSC MAINNET · 6 TXS/i);
+    expect(screen.getByTestId("hinkal-pattern-public-to-shielded")).toHaveTextContent(/LIVE BSC MAINNET/i);
+    expect(screen.getByTestId("hinkal-pattern-shielded-to-shielded")).toHaveTextContent(/LIVE BSC MAINNET/i);
+    expect(screen.getByTestId("hinkal-pattern-shielded-to-public")).toHaveTextContent(/LIVE BSC MAINNET/i);
+    const prCard = screen.getByTestId("hinkal-pattern-public-to-public");
+    expect(prCard).toHaveTextContent(/LIVE BSC MAINNET/i);
+    expect(prCard.innerHTML).toContain("0x5cdbbe5dd5220e93a822c34b3dae8e0b9f7fb47d751a68ea2f157feab11c609c");
+    expect(prCard.innerHTML).toContain("0x21c6f856b9a38a942afda93b581a255896d77fdcdb2ba6c53d0d0502be1fdf4f");
     expect(screen.getByTestId("hero-sigstore-badge")).toHaveTextContent(/FULCIO P-384 \+ REKOR P-256 VERIFIED/i);
     expect(screen.getByTestId("hero-doublespend-badge")).toHaveTextContent(/PASS/i);
     expect(screen.queryByText(/Simulated payroll/i)).not.toBeInTheDocument();
@@ -240,7 +244,7 @@ describe("Role-Based 4-Tab UI Rendering & Interactive Workflows", () => {
     expect(screen.getByTestId("actor-summary")).toHaveTextContent(/ENCLAVE_PUBKEY/i);
     expect(screen.getByTestId("mutation-score-badge")).toHaveTextContent("STRYKER 94.86%");
     expect(screen.getByTestId("evidence-count")).toHaveTextContent(String(EVIDENCE_ITEMS.length));
-    expect(screen.getByText(/249 \/ 249/)).toBeInTheDocument();
+    expect(screen.getByText(/250 \/ 250/)).toBeInTheDocument();
 
     // Keyboard tab navigation (ArrowLeft from Public returns to Payer)
     fireEvent.keyDown(screen.getByRole("tab", { name: /Public/i }), { key: "ArrowLeft" });

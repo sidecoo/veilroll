@@ -62,7 +62,7 @@ export function App() {
               <span className="zero-network-title">ZERO CALLS TO API.HINKAL.IO / ENCLAVE</span>
               <span className="zero-network-sub">
                 Strict CSP (<span className="mono">connect-src &apos;none&apos;</span>). Single{" "}
-                <span className="mono">@veilroll/core</span> engine · 4/4 Hinkal patterns · 1,363-leaf BSC root verified.
+                <span className="mono">@veilroll/core</span> engine · 4/4 Hinkal patterns LIVE (6 mainnet txs) · 1,363-leaf BSC root verified.
               </span>
             </div>
           </div>
