@@ -111,7 +111,7 @@ export const CHEAT_OPTIONS: CheatOption[] = [
     label: "6. Double-Spend Replay + 2026-07 py = e·nk Proof",
     shortTag: "DOUBLE_SPEND_REPLAY",
     description:
-      "Injects a pure shielded second spend tx (zero public transfers) replaying L001's exact on-chain nullifier — intercepted solely by Veilroll v3's double-spend invariant (DOUBLE_SPEND_NULLIFIER_REPLAY) — alongside the BN254 modular-inverse proof of Hinkal's July 2026 py = e·nk legacy-note fix.",
+      "Injects a pure shielded second spend tx (zero public transfers) replaying L001's exact on-chain nullifier — intercepted solely by Veilroll v4's double-spend invariant (DOUBLE_SPEND_NULLIFIER_REPLAY) — alongside the BN254 modular-inverse proof of Hinkal's July 2026 py = e·nk legacy-note fix.",
   },
 ];
 
@@ -275,7 +275,7 @@ export const DEFAULT_PAYROLL_CSV = [
   `4,PAY-04,Technical Writer,public,${PUBLIC_ADDR_4},${USDT_BSC},650,2026-12 protocol docs,0x0000000000000000000000000000000000000000000000000000000000000004`,
 ].join("\n");
 
-/** Realistic non-round contractor salaries for demonstrating Veilroll v3 Anti-flatFee Denomination Splitting. */
+/** Realistic non-round contractor salaries for demonstrating Veilroll v4 Anti-flatFee Denomination Splitting. */
 export const NON_ROUND_PAYROLL_CSV = [
   "seq,lineId,payee,method,address,token,amount,memo,salt",
   `1,PAY-01,Core Protocol Eng,private,"${PRIVATE_ADDR_1}",${USDT_BSC},1347,2026-12 sprint + bonus,0x0000000000000000000000000000000000000000000000000000000000000011`,

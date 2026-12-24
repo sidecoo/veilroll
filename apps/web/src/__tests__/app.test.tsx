@@ -250,9 +250,11 @@ describe("Role-Based 4-Tab UI Rendering & Interactive Workflows", () => {
     fireEvent.keyDown(screen.getByRole("tab", { name: /Public/i }), { key: "ArrowLeft" });
     expect(screen.getByRole("tab", { name: /Payer/i })).toHaveAttribute("aria-selected", "true");
 
-    // Unified brand repository link (sidecoo/veilroll)
+    // Unified brand repository link (sidecoo/veilroll) and v4 demo video link
     expect(screen.getByTestId("repo-link")).toHaveAttribute("href", "https://github.com/sidecoo/veilroll");
     expect(screen.getByTestId("repo-link-header")).toHaveAttribute("href", "https://github.com/sidecoo/veilroll");
+    expect(screen.getByTestId("demo-video-link-header")).toHaveAttribute("href", "https://youtu.be/TC88PNAufYM");
+    expect(screen.getByTestId("demo-video-link-footer")).toHaveAttribute("href", "https://youtu.be/TC88PNAufYM");
 
     // Zero outbound network requests across the entire session
     expect(fetchCalls).toEqual([]);
