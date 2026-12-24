@@ -31,6 +31,8 @@ export interface RunnerConfig {
   spreadMinutes?: number;
   /** Optional planned wait (minutes, 0..10080) between shielding deposit and first spend (planning & firewall only). */
   depositToFirstSpendMinutes?: number;
+  /** Optional Private Routing (depositAndWithdraw) relayer completion delay in seconds (0..86400). */
+  privateRoutingDelaySeconds?: number;
 }
 
 export interface NoteRef {
@@ -50,7 +52,7 @@ export interface AccountView {
    */
   verifySpendTx?(
     txHash: string,
-    intent: { method: "private" | "public"; to: string; token: string; amount: bigint },
+    intent: { method: "private" | "public" | "private_routing"; to: string; token: string; amount: bigint },
   ): Promise<"matched" | "unmatched" | "unknown">;
 }
 
@@ -76,11 +78,25 @@ export interface DryRunAdapter {
   buildDepositTx(amount: bigint): Promise<UnsignedTx>;
 }
 
+export interface PrivateRoutingResult {
+  depositTxHash: string;
+  scheduleId: string;
+  withdrawTxHash?: string;
+}
+
 /** What live mode may touch. Only ever constructed after the ARMED gate. Each call returns the tx hash. */
 export interface LiveAdapter extends DryRunAdapter {
   deposit(amount: bigint): Promise<string>;
   transfer(amount: bigint, privateAddress: string): Promise<string>;
   withdraw(amount: bigint, to: string): Promise<string>;
+  /** Hinkal Private Routing (public-to-public via depositAndWithdraw). */
+  depositAndWithdraw?(
+    recipientAmounts: bigint[],
+    recipientAddresses: string[],
+    txCompletionTime?: number,
+  ): Promise<PrivateRoutingResult>;
+  /** Polls Hinkal's scheduled withdrawal status for a depositAndWithdraw scheduleId. */
+  checkScheduledStatus?(scheduleId: string): Promise<{ status: string; txHashes: string[] }>;
 }
 
 export type StepKind = "deposit" | "line" | "refund";
@@ -98,10 +114,10 @@ export type JournalRecord =
       period: string;
       ts: string;
     }
-  | {
+    | {
       t: "intent";
       step: StepId;
-      method: "deposit" | "private" | "public";
+      method: "deposit" | "private" | "public" | "private_routing";
       to: string;
       amount: string;
       token: string;

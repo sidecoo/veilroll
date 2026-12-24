@@ -92,7 +92,7 @@ export function evaluatePrivacyFirewall(input: PrivacyFirewallInput): PrivacyFir
   const decimals = input.decimals ?? 18;
   const findings: FirewallFinding[] = [];
   const privateLines = input.lines.filter((l) => l.method === "private");
-  const publicLines = input.lines.filter((l) => l.method === "public");
+  const publicLines = input.lines.filter((l) => l.method === "public" || l.method === "private_routing");
   const totalLines = input.lines.reduce((s, l) => s + l.amount, 0n);
 
   // 1. Relayer variable fee leaks private transfer amounts (HIGH; partially mitigated to MEDIUM only when >=2 private payees are split into standard buckets)

@@ -32,6 +32,8 @@ export const SUPPORTED_HINKAL_MCP_TOOLS = [
   "private_transfer",
   "private_send",
   "withdraw",
+  "deposit_and_withdraw",
+  "private_routing",
   "private_swap",
   "x402",
 ] as const;
@@ -321,7 +323,8 @@ export function guardHinkalMcpCall(input: HinkalMcpGuardInput): HinkalMcpGuardRe
     }
   }
 
-  if (input.targetTool !== "deposit" && policy.unspentUtxoCount > 6) {
+  const isPrivateRoutingTool = input.targetTool === "deposit_and_withdraw" || input.targetTool === "private_routing";
+  if (input.targetTool !== "deposit" && !isPrivateRoutingTool && policy.unspentUtxoCount > 6) {
     findings.push({
       code: "UTXO_LIMIT_EXCEEDED",
       severity: "BLOCK",
@@ -342,9 +345,13 @@ export function guardHinkalMcpCall(input: HinkalMcpGuardInput): HinkalMcpGuardRe
         findings.push({ code: "INVALID_RECIPIENT", severity: "BLOCK", detail: "recipient is not a valid 6-part Hinkal private address" });
       }
     }
-  } else if (input.targetTool === "withdraw") {
+  } else if (input.targetTool === "withdraw" || isPrivateRoutingTool) {
     if (!input.recipient || !isAddress(input.recipient)) {
-      findings.push({ code: "INVALID_RECIPIENT", severity: "BLOCK", detail: "withdraw requires a valid EVM recipient address" });
+      findings.push({
+        code: "INVALID_RECIPIENT",
+        severity: "BLOCK",
+        detail: `${input.targetTool} requires a valid EVM recipient address`,
+      });
     } else {
       canonicalRecipient = input.recipient.toLowerCase();
     }

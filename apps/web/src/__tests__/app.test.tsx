@@ -1,7 +1,8 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Wallet } from "ethers";
 import { App } from "../App";
 import {
   DEFAULT_PAYROLL_CSV,
@@ -162,7 +163,15 @@ describe("Role-Based 4-Tab UI Rendering & Interactive Workflows", () => {
   it("renders all 4 role tabs, verifies real BSC mainnet bundle + L001 slip + 5 cheats + self-red-flagging firewall with zero HTTP calls", () => {
     render(<App />);
 
-    // Tab 01: Auditor — defaults to real 2026-12-18 BSC mainnet 3-tier raw-receipt verification + real-mainnet Tamper Lab
+    // Tab 01: Auditor — First-fold 4/4 Hinkal pattern strip + real 2026-12-18 BSC mainnet 3-tier verification + Tamper Lab
+    expect(screen.getByTestId("mainnet-hero-strip")).toBeInTheDocument();
+    expect(screen.getByTestId("hinkal-pattern-public-to-shielded")).toBeInTheDocument();
+    expect(screen.getByTestId("hinkal-pattern-shielded-to-shielded")).toBeInTheDocument();
+    expect(screen.getByTestId("hinkal-pattern-shielded-to-public")).toBeInTheDocument();
+    expect(screen.getByTestId("hinkal-pattern-public-to-public")).toBeInTheDocument();
+    expect(screen.getByTestId("hero-sigstore-badge")).toHaveTextContent(/FULCIO P-384 \+ REKOR P-256 VERIFIED/i);
+    expect(screen.getByTestId("hero-doublespend-badge")).toHaveTextContent(/PASS/i);
+    expect(screen.queryByText(/Simulated payroll/i)).not.toBeInTheDocument();
     expect(screen.getByTestId("zero-hinkal-badge")).toHaveTextContent(/Zero calls to api\.hinkal\.io \/ enclave/i);
     expect(screen.getByTestId("tier1-status")).toHaveTextContent(/BROWSER CRYPTO VERIFIED/i);
     expect(screen.getByTestId("tier2-status")).toHaveTextContent(/4 SELF-REPORTED RPC ANCHORS/i);
@@ -231,7 +240,7 @@ describe("Role-Based 4-Tab UI Rendering & Interactive Workflows", () => {
     expect(screen.getByTestId("actor-summary")).toHaveTextContent(/ENCLAVE_PUBKEY/i);
     expect(screen.getByTestId("mutation-score-badge")).toHaveTextContent("STRYKER 94.86%");
     expect(screen.getByTestId("evidence-count")).toHaveTextContent(String(EVIDENCE_ITEMS.length));
-    expect(screen.getByText(/242 \/ 242/)).toBeInTheDocument();
+    expect(screen.getByText(/249 \/ 249/)).toBeInTheDocument();
 
     // Keyboard tab navigation (ArrowLeft from Public returns to Payer)
     fireEvent.keyDown(screen.getByRole("tab", { name: /Public/i }), { key: "ArrowLeft" });
@@ -244,6 +253,54 @@ describe("Role-Based 4-Tab UI Rendering & Interactive Workflows", () => {
     // Zero outbound network requests across the entire session
     expect(fetchCalls).toEqual([]);
     cleanup();
+  });
+
+  it("signs EIP-191 payroll manifests via window.ethereum (personal_sign) and ephemeral key with zero network calls", async () => {
+    const testWallet = new Wallet("0x" + "59".repeat(32));
+    const mockRequest = vi.fn(async ({ method, params }: { method: string; params?: unknown[] }) => {
+      if (method === "eth_requestAccounts") return [testWallet.address];
+      if (method === "personal_sign") {
+        const hexMsg = String(params?.[0] ?? "");
+        const bytes = new Uint8Array(
+          hexMsg
+            .replace(/^0x/i, "")
+            .match(/.{1,2}/g)!
+            .map((b) => parseInt(b, 16)),
+        );
+        const utf8 = new TextDecoder().decode(bytes);
+        return testWallet.signMessage(utf8);
+      }
+      throw new Error(`Unexpected EIP-1193 method: ${method}`);
+    });
+    const prevEth = window.ethereum;
+    window.ethereum = { request: mockRequest };
+
+    try {
+      render(<App />);
+      fireEvent.click(screen.getByRole("tab", { name: /Payer/i }));
+      expect(screen.getByTestId("payer-zero-network-signer-badge")).toHaveTextContent(/ZERO-NETWORK EIP-191 SIGNER/i);
+
+      // Sign via mocked EIP-1193 window.ethereum personal_sign
+      fireEvent.click(screen.getByTestId("sign-manifest-wallet-btn"));
+      await waitFor(() => {
+        expect(screen.getByTestId("eip191-sign-status")).toHaveTextContent(/EIP-191 SIGNED \(WALLET · 0 NETWORK\)/i);
+      });
+      expect(screen.getByTestId("eip191-recovered-signer")).toHaveTextContent(testWallet.address);
+      expect(screen.getByTestId("eip191-recovered-signer")).toHaveTextContent(/VERIFY PASS/i);
+      expect(mockRequest).toHaveBeenCalledWith(expect.objectContaining({ method: "personal_sign" }));
+
+      // Also verify ephemeral offline demo key flow (no wallet required)
+      fireEvent.click(screen.getByTestId("sign-manifest-ephemeral-btn"));
+      await waitFor(() => {
+        expect(screen.getByTestId("eip191-sign-status")).toHaveTextContent(/EPHEMERAL KEY · 0 NETWORK/i);
+      });
+
+      // Zero outbound network requests across both EIP-191 signing flows
+      expect(fetchCalls).toEqual([]);
+      cleanup();
+    } finally {
+      window.ethereum = prevEth;
+    }
   });
 });
 

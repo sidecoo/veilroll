@@ -51,18 +51,18 @@ export function App() {
         <div className="masthead-inner">
           <div className="masthead-top">
             <div className="brand-block">
-              <span className="brand-eyebrow">BNB Smart Chain · Hinkal Shielded Pool · Selective Disclosure</span>
+              <span className="brand-eyebrow">BNB Smart Chain Mainnet (Chain 56) · Hinkal Shielded Pool · Selective Disclosure</span>
               <h1 className="brand-title">Veilroll</h1>
               <p className="brand-subtitle">
-                Private contractor payroll on BNB Chain mainnet with a three-tier offline auditor workbench, contractor
-                proof-of-payment verifier, and data-backed shallow-pool privacy firewall.
+                Pay contractors privately on BSC Mainnet without exposing salaries or vendor lists — and verify every wei
+                offline against raw BSC receipts, pinned Sigstore enclave attestations, and 2026-07 double-spend invariants.
               </p>
             </div>
             <div className="zero-network-strip" role="note" aria-label="Network isolation guarantee">
               <span className="zero-network-title">ZERO CALLS TO API.HINKAL.IO / ENCLAVE</span>
               <span className="zero-network-sub">
                 Strict CSP (<span className="mono">connect-src &apos;none&apos;</span>). Single{" "}
-                <span className="mono">@veilroll/core</span> engine + 1,363-leaf BSC root verified.
+                <span className="mono">@veilroll/core</span> engine · 4/4 Hinkal patterns · 1,363-leaf BSC root verified.
               </span>
             </div>
           </div>

@@ -46,6 +46,7 @@ export function parseConfig(raw: unknown): RunnerConfig {
     "startBlock",
     "spreadMinutes",
     "depositToFirstSpendMinutes",
+    "privateRoutingDelaySeconds",
   ]);
   for (const k of Object.keys(o)) if (!known.has(k)) throw new ConfigError(`unknown setting "${k}"`);
   const lim = o.limits as Record<string, unknown> | undefined;
@@ -81,7 +82,13 @@ export function parseConfig(raw: unknown): RunnerConfig {
     ...(o.depositToFirstSpendMinutes !== undefined
       ? { depositToFirstSpendMinutes: int(o.depositToFirstSpendMinutes, "depositToFirstSpendMinutes", 0) }
       : {}),
+    ...(o.privateRoutingDelaySeconds !== undefined
+      ? { privateRoutingDelaySeconds: int(o.privateRoutingDelaySeconds, "privateRoutingDelaySeconds", 0) }
+      : {}),
   };
+  if (cfg.privateRoutingDelaySeconds !== undefined && cfg.privateRoutingDelaySeconds > 86400) {
+    throw new ConfigError("privateRoutingDelaySeconds must be <= 86400");
+  }
   if (cfg.spreadMinutes !== undefined && cfg.spreadMinutes > 1440) {
     throw new ConfigError("spreadMinutes must be <= 1440");
   }

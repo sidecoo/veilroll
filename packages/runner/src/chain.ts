@@ -102,7 +102,7 @@ export function createChainView(opts: {
       if (!tx || !rc) return "unknown";
       const parsed = parseHinkalTx(tx, rc, opts.cfg.hinkal);
       if (!parsed.success || !parsed.toHinkal) return "unmatched";
-      if (intent.method === "public") {
+      if (intent.method === "public" || intent.method === "private_routing") {
         const hit = parsed.payouts.some(
           (p) => sameAddr(p.to, intent.to) && sameAddr(p.token, intent.token) && p.amount === intent.amount,
         );

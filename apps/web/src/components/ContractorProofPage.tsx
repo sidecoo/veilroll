@@ -10,6 +10,7 @@ import {
   type PaymentProofBundle,
 } from "@veilroll/core/src/index.js";
 import { DEMO_CORPORATE_DELEGATION_CERT } from "../lib/auditor";
+import { signCorporateDelegationZeroNetwork, type SignerMode } from "../lib/eip191Signer";
 import { MAINNET_L001_PAYMENT_PROOF_V1, MAINNET_L001_PAYMENT_PROOF_V2_DEMO } from "../data/mainnetProofBundle";
 
 type SlipPreset = "mainnet_v1" | "padded_v2" | "custom";
@@ -33,6 +34,32 @@ export function ContractorProofPage() {
   const [customDelegationJson, setCustomDelegationJson] = useState(() =>
     JSON.stringify(DEMO_CORPORATE_DELEGATION_CERT, null, 2),
   );
+  const [delegationSignErr, setDelegationSignErr] = useState<string | null>(null);
+  const [delegationSignBusy, setDelegationSignBusy] = useState(false);
+
+  const handleSignCustomDelegation = async (mode: SignerMode) => {
+    setDelegationSignBusy(true);
+    setDelegationSignErr(null);
+    try {
+      const res = await signCorporateDelegationZeroNetwork({
+        ephemeralPayerAddress: MAINNET_PAYER_2026_12_18,
+        period: "2026-12-18-mainnet-proof",
+        legalName:
+          mode === "eip1193"
+            ? "Browser Wallet Corporate Treasury (EIP-191)"
+            : "Ephemeral Demo DAO Treasury (Offline)",
+        maxBudgetWei: 2_000_000_000_000_000_000n,
+        mode,
+      });
+      setExpectedTreasury(res.signerAddress);
+      setCustomDelegationJson(JSON.stringify(res.cert, null, 2));
+      setDelegationMode("custom");
+    } catch (e) {
+      setDelegationSignErr((e as Error).message);
+    } finally {
+      setDelegationSignBusy(false);
+    }
+  };
 
   const { activeSlip, customErr } = useMemo<{ activeSlip: PaymentProofBundle | null; customErr: string | null }>(() => {
     let base: PaymentProofBundle | null = null;
@@ -80,7 +107,7 @@ export function ContractorProofPage() {
         expectedPeriod: "2026-12-18-mainnet-proof",
         expectedChainId: 56,
         requiredBudgetWei: 800_000_000_000_000_000n,
-        atTimestampSec: 1797608350,
+        atTimestampSec: delegationMode === "custom" ? undefined : 1797608350,
       }),
       delegationParseErr: null,
     };
@@ -449,7 +476,31 @@ export function ContractorProofPage() {
           >
             Import Custom Delegation JSON
           </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={delegationSignBusy}
+            data-testid="delegation-sign-wallet-btn"
+            onClick={() => void handleSignCustomDelegation("eip1193")}
+          >
+            Sign Delegation with Wallet (0 Network)
+          </button>
+          <button
+            type="button"
+            className="btn btn-subtle"
+            disabled={delegationSignBusy}
+            data-testid="delegation-sign-ephemeral-btn"
+            onClick={() => void handleSignCustomDelegation("ephemeral_demo")}
+          >
+            Sign with Ephemeral Key
+          </button>
         </div>
+
+        {delegationSignErr && (
+          <div className="notice notice-fail" style={{ marginBlockStart: "0.75rem" }} role="alert">
+            <strong>Delegation Signing Notice:</strong> {delegationSignErr}
+          </div>
+        )}
 
         {delegationMode === "custom" && (
           <div className="field" style={{ marginBlockStart: "0.85rem" }}>

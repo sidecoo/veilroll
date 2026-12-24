@@ -1,10 +1,14 @@
-import { Interface, getAddress, ZeroAddress, id } from "ethers";
+import { AbiCoder, Interface, getAddress, ZeroAddress, id } from "ethers";
 import { sameAddr } from "./util.js";
 
 /** Hinkal contract on BNB Chain (chain 56). */
 export const HINKAL_BSC = "0x7cb60446d7635C68EDf1c568cac74A1f98c1Cfa4";
+/** Hinkal DepositOnChainUtxos external action contract on BNB Chain (chain 56, used by Private Routing depositAndWithdraw). */
+export const DEPOSIT_ON_CHAIN_UTXOS_BSC = "0x5c678009c53b154dE1baE9a0b6daE5eB9cE902B0";
 /** BSC-USD (USDT, 18 decimals) on BNB Chain (chain 56). */
 export const USDT_BSC = "0x55d398326f99059fF775485246999027B3197955";
+
+const abiCoder = AbiCoder.defaultAbiCoder();
 
 export const HINKAL_ABI_FRAGMENTS: string[] = [
   "event NewCommitment(uint256 commitment, int256 index, bytes encryptedOutput)",
@@ -81,7 +85,18 @@ export interface CircomView {
   variableRate: bigint;
   onChainCreation: boolean[];
   originalSender: string;
+  externalAction?: {
+    externalAddress: string;
+    externalActionId: bigint;
+    externalActionMetadata: string;
+  };
   dimensions: { tokenNumber: number; nullifierAmount: number; outputAmount: number };
+}
+
+export interface DepositOnChainUtxosInfo {
+  actionContract: string;
+  originalSender: string;
+  grossAmounts: bigint[][];
 }
 
 export interface ParsedHinkalTx {
@@ -94,6 +109,8 @@ export interface ParsedHinkalTx {
   toHinkal: boolean;
   kind: "transact" | "unsupported";
   circom: CircomView | undefined;
+  /** Present when this tx is the public->shielded on-chain deposit leg of Hinkal Private Routing (depositAndWithdraw). */
+  depositOnChainUtxos?: DepositOnChainUtxosInfo;
   transfers: Erc20Transfer[];
   payouts: Erc20Transfer[];
   relayerFees: Erc20Transfer[];
@@ -185,7 +202,9 @@ export function parseHinkalTx(tx: RpcTx, receipt: RpcReceipt, hinkal: string = H
       circom = {
         tokens: (c.erc20TokenAddresses as string[]).map((a) => getAddress(a)),
         amountChanges: [...(c.amountChanges as bigint[])],
-        inputNullifiers: (c.inputNullifiers as bigint[][]).flat(),
+        inputNullifiers: [...(c.inputNullifiers as Iterable<Iterable<bigint>>)].flatMap((row) =>
+          [...row].map((v) => BigInt(v)),
+        ),
         outputs,
         timeStamp: c.timeStamp as bigint,
         relay: getAddress(c.relay as string),
@@ -194,6 +213,11 @@ export function parseHinkalTx(tx: RpcTx, receipt: RpcReceipt, hinkal: string = H
         variableRate: c.feeStructure.variableRate as bigint,
         onChainCreation: [...(c.onChainCreation as boolean[])],
         originalSender: getAddress(c.originalSender as string),
+        externalAction: {
+          externalAddress: getAddress(c.externalActionData.externalAddress as string),
+          externalActionId: c.externalActionData.externalActionId as bigint,
+          externalActionMetadata: String(c.externalActionData.externalActionMetadata ?? "0x"),
+        },
         dimensions: {
           tokenNumber: Number(dims.tokenNumber),
           nullifierAmount: Number(dims.nullifierAmount),
@@ -217,6 +241,29 @@ export function parseHinkalTx(tx: RpcTx, receipt: RpcReceipt, hinkal: string = H
   const payouts = fromHinkal.filter((t) => !relayerFees.includes(t));
   const depositsIn = transfers.filter((t) => sameAddr(t.to, hinkal));
 
+  let depositOnChainUtxos: DepositOnChainUtxosInfo | undefined;
+  if (
+    circom &&
+    circom.onChainCreation.some(Boolean) &&
+    circom.externalAction &&
+    circom.externalAction.externalAddress !== ZeroAddress &&
+    circom.externalAction.externalActionMetadata.length > 2
+  ) {
+    try {
+      const [decoded] = abiCoder.decode(["uint256[][]"], circom.externalAction.externalActionMetadata);
+      const grossAmounts = (decoded as unknown as bigint[][]).map((row) => row.map((v) => BigInt(v)));
+      if (grossAmounts.length > 0 && grossAmounts.some((row) => row.length > 0)) {
+        depositOnChainUtxos = {
+          actionContract: circom.externalAction.externalAddress,
+          originalSender: circom.originalSender,
+          grossAmounts,
+        };
+      }
+    } catch {
+      /* metadata is not DepositOnChainUtxos uint256[][] */
+    }
+  }
+
   return {
     txHash,
     blockNumber: num(receipt.blockNumber ?? tx.blockNumber),
@@ -227,6 +274,7 @@ export function parseHinkalTx(tx: RpcTx, receipt: RpcReceipt, hinkal: string = H
     toHinkal,
     kind,
     circom,
+    ...(depositOnChainUtxos ? { depositOnChainUtxos } : {}),
     transfers,
     payouts,
     relayerFees,

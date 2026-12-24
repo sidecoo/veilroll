@@ -66,6 +66,54 @@ export const MERKLE_ROOT_PROOF = {
   },
 } as const;
 
+export const HINKAL_FOUR_PATTERNS = [
+  {
+    id: "public-to-shielded",
+    code: "01",
+    flow: "Public → Shielded",
+    title: "Shield Deposit (deposit)",
+    status: "LIVE_MAINNET" as const,
+    statusLabel: "LIVE BSC MAINNET",
+    txHash: "0x3e32e6f62f07b63559debf98a4fd79684ecdfee12f95bba7a159d9e0ac972787",
+    contractAddress: undefined as string | undefined,
+    detail: "2.00 USDT shielded at block 140,090,452 (local Groth16, generateProofRemotely: false).",
+  },
+  {
+    id: "shielded-to-shielded",
+    code: "02",
+    flow: "Shielded → Shielded",
+    title: "Private Stealth Transfer (transfer)",
+    status: "LIVE_MAINNET" as const,
+    statusLabel: "LIVE BSC MAINNET",
+    txHash: "0xad37a5943957863fbc88f1625c0f44b82c4ab6a7259b33127f014f8e5506ce3d",
+    contractAddress: undefined as string | undefined,
+    detail: "0.80 USDT to contractor stealth address at block 140,090,577; Poseidon4 commitment matched 1/1.",
+  },
+  {
+    id: "shielded-to-public",
+    code: "03",
+    flow: "Shielded → Public",
+    title: "Relayed Withdrawal + Refund (withdraw)",
+    status: "LIVE_MAINNET" as const,
+    statusLabel: "LIVE BSC MAINNET",
+    txHash: "0x2a6ec93dbdcace5a0779505a1fed59cb3645bc25b54666e07f1173915cd85e88",
+    contractAddress: undefined as string | undefined,
+    detail: "0.80 USDT payout (block 140,091,003) + 0.3061 USDT auto-refund (0x4c72…ef20, block 140,091,093).",
+  },
+  {
+    id: "public-to-public",
+    code: "04",
+    flow: "Public → Public",
+    title: "Private Routing (depositAndWithdraw)",
+    status: "SDK_AUDIT_VERIFIED" as const,
+    statusLabel: "SDK + AUDIT + LIVE QUOTE",
+    txHash: undefined as string | undefined,
+    contractAddress: "0x5c678009c53b154dE1baE9a0b6daE5eB9cE902B0",
+    detail:
+      "Integrated in runner, @veilroll/audit & @veilroll/mcp against BSC DepositOnChainUtxos (5,626B bytecode); live quote 0.0216 USDT flat + 25 bps (~$0.044 net / 1 USDT).",
+  },
+] as const;
+
 export const LIVE_MAINNET_PROOF = {
   status: "COMPLETED_AND_RECONCILED" as const,
   period: "2026-12-18-mainnet-proof",
@@ -165,13 +213,13 @@ export const MAINNET_DRY_RUN_PROOF = {
 } as const;
 
 export const CORE_TEST_SUMMARY = {
-  coreTests: 21,
+  coreTests: 22,
   coreFiles: 2,
-  auditTests: 175,
-  auditFiles: 11,
-  runnerTests: 39,
-  runnerFiles: 3,
+  auditTests: 178,
+  auditFiles: 12,
+  runnerTests: 42,
+  runnerFiles: 4,
   mcpTests: 7,
   mcpFiles: 1,
-  backendTotal: 242,
+  backendTotal: 249,
 } as const;

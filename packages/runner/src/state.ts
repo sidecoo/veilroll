@@ -44,6 +44,13 @@ export async function classifyStep(
     if (intent.method === "deposit") {
       const bal = (await view.unspentNotes(token)).reduce((s, n) => s + n.amount, 0n);
       if (bal >= BigInt(intent.balanceBefore) + BigInt(intent.amount)) return { state: "paid", txHash: "recovered-from-balance", recovered: true };
+    } else if (intent.method === "private_routing") {
+      // Private routing creates & schedules an independent blocked UTXO via depositAndWithdraw; never auto-resend on crash.
+      if (human?.decision === "resend") return { state: "resend_approved" };
+      return {
+        state: "unknown",
+        reason: `private_routing intent #${intent.attempt} has no recorded result; check depositTxHash / scheduleId on chain and run confirm`,
+      };
     } else {
       for (const i of intent.inputs) {
         const sp = await view.spentBy(BigInt(i.nullifier));

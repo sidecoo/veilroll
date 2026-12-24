@@ -29,6 +29,7 @@ export interface Plan {
   lineCount: number;
   privateLines: number;
   publicLines: number;
+  privateRoutingLines: number;
   total: bigint;
   depositAmount: bigint;
   estimatedFees: bigint;
@@ -47,22 +48,29 @@ const ZERO = "0x0000000000000000000000000000000000000000";
 const sameAddr = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
 /** Pre-flight checks shared by every mode. Throws LimitError before anything else can happen. */
-export function checkLimits(cfg: RunnerConfig, lines: ManifestLine[]): { total: bigint; fees: bigint } {
+export function checkLimits(cfg: RunnerConfig, lines: ManifestLine[]): { total: bigint; shieldedTotal: bigint; fees: bigint; shieldedFees: bigint } {
   if (lines.length === 0) throw new LimitError("manifest has no lines");
   let total = 0n;
+  let shieldedTotal = 0n;
   let fees = 0n;
+  let shieldedFees = 0n;
   for (const l of lines) {
     if (!sameAddr(l.token, cfg.token)) throw new LimitError(`line ${l.lineId}: token ${l.token} is not the configured token ${cfg.token}`);
     if (l.amount > cfg.limits.perLineMax) throw new LimitError(`line ${l.lineId}: amount ${l.amount} exceeds the per-line limit ${cfg.limits.perLineMax}`);
+    const lineFee = cfg.feeEstimate.flat + (l.amount * BigInt(cfg.feeEstimate.bps)) / 10_000n;
     total += l.amount;
-    fees += cfg.feeEstimate.flat + (l.amount * BigInt(cfg.feeEstimate.bps)) / 10_000n;
+    fees += lineFee;
+    if (l.method !== "private_routing") {
+      shieldedTotal += l.amount;
+      shieldedFees += lineFee;
+    }
   }
   if (total > cfg.limits.totalMax) throw new LimitError(`lines total ${total} exceeds the total limit ${cfg.limits.totalMax}`);
   if (cfg.depositAmount > cfg.limits.totalMax) throw new LimitError(`deposit ${cfg.depositAmount} exceeds the total limit ${cfg.limits.totalMax}`);
-  if (total + fees + cfg.refundFeeReserve > cfg.depositAmount) {
-    throw new LimitError(`deposit ${cfg.depositAmount} does not cover lines ${total} + estimated fees ${fees} + refund reserve ${cfg.refundFeeReserve}`);
+  if (shieldedTotal > 0n && shieldedTotal + shieldedFees + cfg.refundFeeReserve > cfg.depositAmount) {
+    throw new LimitError(`deposit ${cfg.depositAmount} does not cover lines ${shieldedTotal} + estimated fees ${shieldedFees} + refund reserve ${cfg.refundFeeReserve}`);
   }
-  return { total, fees };
+  return { total, shieldedTotal, fees, shieldedFees };
 }
 
 export function sortedLines(lines: ManifestLine[]): ManifestLine[] {
@@ -71,7 +79,7 @@ export function sortedLines(lines: ManifestLine[]): ManifestLine[] {
 
 /** Mode `plan`: prints what would happen. Touches no SDK, no chain, no journal. */
 export function plan(cfg: RunnerConfig, lines: ManifestLine[]): Plan {
-  const { total, fees } = checkLimits(cfg, lines);
+  const { total, shieldedTotal, fees, shieldedFees } = checkLimits(cfg, lines);
   const ls = sortedLines(lines);
   return {
     mode: "plan",
@@ -79,11 +87,12 @@ export function plan(cfg: RunnerConfig, lines: ManifestLine[]): Plan {
     lineCount: ls.length,
     privateLines: ls.filter((l) => l.method === "private").length,
     publicLines: ls.filter((l) => l.method === "public").length,
+    privateRoutingLines: ls.filter((l) => l.method === "private_routing").length,
     total,
     depositAmount: cfg.depositAmount,
     estimatedFees: fees,
     refundFeeReserve: cfg.refundFeeReserve,
-    headroom: cfg.depositAmount - total - fees - cfg.refundFeeReserve,
+    headroom: cfg.depositAmount - shieldedTotal - shieldedFees - (shieldedTotal > 0n ? cfg.refundFeeReserve : 0n),
     limits: cfg.limits,
     steps: ["deposit", ...ls.map((l) => `line ${l.seq} ${l.lineId} ${l.method}`), "refund"],
     spreadMinutes: cfg.spreadMinutes ?? 0,
@@ -163,8 +172,11 @@ export async function dryRun(cfg: RunnerConfig, lines: ManifestLine[], adapter: 
     let ok = true;
     let note = "shape ok; the SDK cannot build this transaction without sending it, so it is not exercised in dry-run";
     try {
-      if (l.method === "public") ok = isAddress(l.address) && getAddress(l.address.toLowerCase()) === l.address && !sameAddr(l.address, ZERO);
-      else canonicalPrivateAddress(l.address);
+      if (l.method === "public" || l.method === "private_routing") {
+        ok = isAddress(l.address) && getAddress(l.address.toLowerCase()) === l.address && !sameAddr(l.address, ZERO);
+      } else {
+        canonicalPrivateAddress(l.address);
+      }
     } catch (e) {
       ok = false;
       note = (e as Error).message;
@@ -279,11 +291,12 @@ export async function runLive(d: LiveDeps): Promise<LiveReport> {
       const attempt = records.filter((r) => r.t === "intent" && r.step.kind === s.kind && r.step.id === s.id).length + 1;
 
       const notes = await view.unspentNotes(cfg.token);
-      if (s.kind !== "deposit" && notes.length > 6) {
+      const isLinePrivateRouting = s.kind === "line" && lineById.get(s.id)?.method === "private_routing";
+      if (s.kind !== "deposit" && !isLinePrivateRouting && notes.length > 6) {
         throw new LimitError(`${stepKey(s)}: ${notes.length} unspent UTXOs exceed the 6-input limit; consolidate notes before paying`);
       }
       const balance = notes.reduce((a, n) => a + n.amount, 0n);
-      let method: "deposit" | "private" | "public";
+      let method: "deposit" | "private" | "public" | "private_routing";
       let to: string;
       let amount: bigint;
       if (s.kind === "deposit") {
@@ -298,8 +311,10 @@ export async function runLive(d: LiveDeps): Promise<LiveReport> {
         amount = l.amount;
         if (amount > cfg.limits.perLineMax) throw new LimitError(`line ${l.lineId} exceeds the per-line limit`);
         if (committedLineIntents() + amount > cfg.limits.totalMax) throw new LimitError(`sending line ${l.lineId} would exceed the total limit`);
-        const needed = amount + cfg.feeEstimate.flat + (amount * BigInt(cfg.feeEstimate.bps)) / 10_000n;
-        if (balance < needed) throw new LimitError(`line ${l.lineId}: shielded balance ${balance} is below amount plus estimated fee ${needed}`);
+        if (method !== "private_routing") {
+          const needed = amount + cfg.feeEstimate.flat + (amount * BigInt(cfg.feeEstimate.bps)) / 10_000n;
+          if (balance < needed) throw new LimitError(`line ${l.lineId}: shielded balance ${balance} is below amount plus estimated fee ${needed}`);
+        }
       } else {
         method = "public";
         to = payer;
@@ -330,7 +345,19 @@ export async function runLive(d: LiveDeps): Promise<LiveReport> {
 
       let txHash: string;
       try {
-        txHash = method === "deposit" ? await adapter.deposit(amount) : method === "private" ? await adapter.transfer(amount, to) : await adapter.withdraw(amount, to);
+        if (method === "deposit") {
+          txHash = await adapter.deposit(amount);
+        } else if (method === "private") {
+          txHash = await adapter.transfer(amount, to);
+        } else if (method === "private_routing") {
+          if (!adapter.depositAndWithdraw) {
+            throw new Error("adapter does not support Hinkal Private Routing (depositAndWithdraw)");
+          }
+          const pr = await adapter.depositAndWithdraw([amount], [to], cfg.privateRoutingDelaySeconds);
+          txHash = pr.withdrawTxHash ?? pr.depositTxHash;
+        } else {
+          txHash = await adapter.withdraw(amount, to);
+        }
       } catch (e) {
         throw new StepFailedError(s, `send did not return a transaction hash (${(e as Error).message}); the payment may or may not have happened`);
       }
@@ -342,8 +369,14 @@ export async function runLive(d: LiveDeps): Promise<LiveReport> {
       }
       // Effect check against the chain before writing "paid".
       let effect = false;
-      if (method === "deposit") effect = (await view.unspentNotes(cfg.token)).reduce((a, n) => a + n.amount, 0n) >= balance + amount;
-      else for (const n of notes) if ((await view.spentBy(n.nullifier))?.txHash.toLowerCase() === txHash.toLowerCase()) effect = true;
+      if (method === "deposit") {
+        effect = (await view.unspentNotes(cfg.token)).reduce((a, n) => a + n.amount, 0n) >= balance + amount;
+      } else if (method === "private_routing") {
+        // Private routing creates & schedules its own blocked UTXO rather than spending prior shielded notes.
+        effect = conf.success;
+      } else {
+        for (const n of notes) if ((await view.spentBy(n.nullifier))?.txHash.toLowerCase() === txHash.toLowerCase()) effect = true;
+      }
       if (!effect) throw new StepFailedError(s, `transaction ${txHash} is confirmed but its effect is not visible in the account's notes yet`);
       journal.append({ t: "result", step: s, attempt, txHash, block: conf.block, success: true, ts: now().toISOString() });
       report.steps.push({ step: s, outcome: "sent", txHash });

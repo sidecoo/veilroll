@@ -500,4 +500,29 @@ describe("H3b: Zero-Key @hinkal/mcp@0.0.8 Policy Guard (H3 Ticket Binding & M3 S
     expect(blocked.findings.map((f) => f.code)).toContain("DAILY_CAP_EXCEEDED");
     expect(blocked.findings.map((f) => f.code)).toContain("UTXO_LIMIT_EXCEEDED");
   });
+
+  it("supports Hinkal Private Routing (deposit_and_withdraw / private_routing) with EVM recipient validation and zero-UTXO-cap exemption", () => {
+    const ok = guardHinkalMcpCall({
+      targetTool: "deposit_and_withdraw",
+      chainId: 56,
+      token: USDT_BSC,
+      amountWei: (1000n * 10n ** 18n).toString(),
+      recipient: PUBLIC_ADDR_C,
+      policy: { ...basePolicy, unspentUtxoCount: 8 },
+    });
+    expect(ok.decision).toBe("ALLOW_WITH_HUMAN_SIGN");
+    expect(ok.approvalTicketSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(ok.findings.some((f) => f.code === "UTXO_LIMIT_EXCEEDED")).toBe(false);
+
+    const badRecipient = guardHinkalMcpCall({
+      targetTool: "private_routing",
+      chainId: 56,
+      token: USDT_BSC,
+      amountWei: (100n * 10n ** 18n).toString(),
+      recipient: "not-an-evm-address",
+      policy: basePolicy,
+    });
+    expect(badRecipient.decision).toBe("BLOCKED");
+    expect(badRecipient.findings.some((f) => f.code === "INVALID_RECIPIENT")).toBe(true);
+  });
 });

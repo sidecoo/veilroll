@@ -88,6 +88,31 @@ export async function createSdkAdapter(signer: Signer, cfg: RunnerConfig): Promi
       async withdraw(amount, to) {
         return hashOf(await hinkal.withdraw(cfg.chainId, [cfg.token], [-amount], to, false, cfg.token));
       },
+      async depositAndWithdraw(recipientAmounts, recipientAddresses, txCompletionTime) {
+        // Verified @hinkal/common@0.4.2 Hinkal.depositAndWithdraw signature (takes chainId as first arg).
+        const res = await hinkal.depositAndWithdraw(
+          cfg.chainId,
+          cfg.token,
+          recipientAmounts,
+          recipientAddresses,
+          txCompletionTime,
+        );
+        const depositTxHash = String(res?.depositTxHash ?? "");
+        const scheduleId = String(res?.scheduleId ?? "");
+        if (!depositTxHash || !scheduleId) {
+          throw new Error("Hinkal depositAndWithdraw did not return depositTxHash and scheduleId");
+        }
+        return { depositTxHash, scheduleId };
+      },
+      async checkScheduledStatus(scheduleId) {
+        const res = await hinkal.checkSendTransactionStatus(scheduleId);
+        const txs = Array.isArray(res?.transactions) ? res.transactions : [];
+        const txHashes = txs
+          .map((item: { txHash?: string; transactionHash?: string }) => item?.txHash ?? item?.transactionHash)
+          .filter((h: unknown): h is string => typeof h === "string" && h.length > 0);
+        const status = txs.length > 0 ? String((txs[0] as { status?: string })?.status ?? "unknown") : "pending";
+        return { status, txHashes };
+      },
     };
     return {
       adapter,

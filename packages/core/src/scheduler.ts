@@ -34,7 +34,7 @@ export interface DenominationLeg {
   legId: string;
   sourceLineId: string;
   sourcePayee: string;
-  method: "private" | "public";
+  method: "private" | "public" | "private_routing";
   amountWei: bigint;
   isStandardBucket: boolean;
   bucketLabel: string;
@@ -49,7 +49,7 @@ export interface DenominationLeg {
 export interface LineSplitBreakdown {
   sourceLineId: string;
   sourcePayee: string;
-  method: "private" | "public";
+  method: "private" | "public" | "private_routing";
   originalAmountWei: bigint;
   originalAmountDecimal: string;
   bucketAmountsWei: bigint[];
@@ -197,22 +197,25 @@ export function compileDenominationSplitAndSchedule(input: CompileScheduleInput)
     const origFee = baseFlatFeeWei + (line.amount * BigInt(feeBps)) / 10_000n;
     feesBeforeWei += origFee;
 
-    if (line.method === "public") {
+    if (line.method === "public" || line.method === "private_routing") {
       feesAfterWei += origFee;
       rawLegs.push({
-        legId: `${line.lineId}-PUB`,
+        legId: line.method === "private_routing" ? `${line.lineId}-PR` : `${line.lineId}-PUB`,
         sourceLineId: line.lineId,
         sourcePayee: line.payee,
-        method: "public",
+        method: line.method,
         amountWei: line.amount,
         isStandardBucket: bucketSet.has(line.amount.toString()),
-        bucketLabel: `${formatExactWeiDecimal(line.amount, decimals)} (public)`,
+        bucketLabel:
+          line.method === "private_routing"
+            ? `${formatExactWeiDecimal(line.amount, decimals)} (private routing)`
+            : `${formatExactWeiDecimal(line.amount, decimals)} (public)`,
         estimatedPublicFlatFeeWei: origFee,
       });
       lineBreakdowns.push({
         sourceLineId: line.lineId,
         sourcePayee: line.payee,
-        method: "public",
+        method: line.method,
         originalAmountWei: line.amount,
         originalAmountDecimal: formatExactWeiDecimal(line.amount, decimals),
         bucketAmountsWei: [line.amount],

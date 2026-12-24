@@ -107,8 +107,8 @@ describe("parseManifestCsv exact errors", () => {
     expect(msg(HEAD + row(1, "a", A1, "1") + row(2, "a", A2, "1"))).toBe("row 3: duplicate lineId a");
   });
   it("method, token, address, salt, amount", async () => {
-    expect(msg(HEAD + row(1, "a", A1, "1", "wire"))).toBe("row 2: method must be private or public");
-    expect(msg(HEAD + row(1, "a", A1, "1", "Public"))).toBe("row 2: method must be private or public");
+    expect(msg(HEAD + row(1, "a", A1, "1", "wire"))).toBe("row 2: method must be private, public, or private_routing");
+    expect(msg(HEAD + row(1, "a", A1, "1", "Public"))).toBe("row 2: method must be private, public, or private_routing");
     expect(msg(HEAD + row(1, "a", A1, "1", "public", "", "0x12"))).toBe("row 2: bad token address");
     expect(msg(HEAD + row(1, "a", A1, "1", "public", "", "0x" + "cc".repeat(20)))).toMatch(/^row 2: token 0x.* has no known decimals$/);
     expect(msg(HEAD + row(1, "a", "0x1234", "1"))).toBe("row 2: bad public address");

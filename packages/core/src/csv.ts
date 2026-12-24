@@ -5,7 +5,7 @@ export interface AccountingCsvRow {
   dateUtc: string;
   lineId: string;
   payee: string;
-  rail: "private" | "public" | "fee" | "refund" | "deposit" | "closing_balance" | "conservation_delta";
+  rail: "private" | "public" | "private_routing" | "fee" | "refund" | "deposit" | "closing_balance" | "conservation_delta";
   token: string;
   amountWei: bigint;
   decimals: number;

@@ -219,7 +219,8 @@ export async function reconcile(input: ReconcileInput): Promise<ReconcileReport>
     (created.get(k(n.createdTx)) ?? created.set(k(n.createdTx), []).get(k(n.createdTx))!).push(n);
     if (n.spentTx) (spent.get(k(n.spentTx)) ?? spent.set(k(n.spentTx), []).get(k(n.spentTx))!).push(n);
   }
-  const isDepositTx = (t: ParsedHinkalTx): boolean => t.depositsIn.length > 0 || (t.circom?.amountChanges.some((a) => a > 0n) ?? false);
+  const isDepositTx = (t: ParsedHinkalTx): boolean =>
+    t.depositsIn.length > 0 || (t.circom?.amountChanges.some((a) => a > 0n) ?? false) || Boolean(t.depositOnChainUtxos);
   if (!notes.some((n) => isDepositTx(txByHash.get(k(n.createdTx))!))) {
     fail("no deposit note opens with the supplied viewing key: it does not belong to the payer account");
   }
@@ -329,9 +330,28 @@ export async function reconcile(input: ReconcileInput): Promise<ReconcileReport>
       }
       // value enters the account (deposit or non-deposit inflow)
       const deposit = isDepositTx(t);
+      const isDepositLegFromPayer = (d: (typeof t.depositsIn)[number], payer: string): boolean => {
+        if (sameAddr(d.from, payer)) return true;
+        // Hinkal Private Routing (depositAndWithdraw) routes payer -> DepositOnChainUtxos -> Hinkal within one tx.
+        if (
+          t.depositOnChainUtxos &&
+          sameAddr(d.from, t.depositOnChainUtxos.actionContract) &&
+          sameAddr(t.depositOnChainUtxos.originalSender, payer) &&
+          t.transfers.some(
+            (tr) =>
+              sameAddr(tr.token, d.token) &&
+              sameAddr(tr.from, payer) &&
+              sameAddr(tr.to, t.depositOnChainUtxos!.actionContract) &&
+              tr.amount >= d.amount,
+          )
+        ) {
+          return true;
+        }
+        return false;
+      };
       const fromPayer = input.payerAddress
         ? t.depositsIn.length > 0
-          ? t.depositsIn.every((d) => sameAddr(d.from, input.payerAddress!))
+          ? t.depositsIn.every((d) => isDepositLegFromPayer(d, input.payerAddress!))
           : sameAddr(t.from, input.payerAddress)
         : true;
       const depTokens = new Set<string>([
@@ -451,7 +471,7 @@ export async function reconcile(input: ReconcileInput): Promise<ReconcileReport>
       results.push(line_fail(l, `token ${l.token} is not allowed`));
       continue;
     }
-    if (l.method === "public") {
+    if (l.method === "public" || l.method === "private_routing") {
       const hit = payouts.find((p) => !p.used && sameAddr(p.to, l.address) && p.token === tok && p.amount === l.amount);
       if (!hit) {
         const near = payouts.find((p) => !p.used && sameAddr(p.to, l.address) && p.token === tok);

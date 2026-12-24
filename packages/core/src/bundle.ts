@@ -98,7 +98,7 @@ export interface BundleLineVerification {
   seq: number;
   lineId: string;
   payee: string;
-  method: "private" | "public";
+  method: "private" | "public" | "private_routing";
   token: string;
   amount: bigint;
   verifiedInRawReceipt: boolean;
@@ -443,7 +443,7 @@ export function verifyAuditBundle(
 
   const lineResults: BundleLineVerification[] = [];
   for (const line of lines) {
-    if (line.method === "public") {
+    if (line.method === "public" || line.method === "private_routing") {
       const matches = publicLegs.filter(
         (p) => !p.used && sameAddr(p.to, line.address) && sameAddr(p.token, line.token) && p.amount === line.amount,
       );
@@ -806,7 +806,7 @@ export interface PaymentProofBundleV1 {
     seq: number;
     lineId: string;
     payee: string;
-    method: "private" | "public";
+    method: "private" | "public" | "private_routing";
     address: string;
     token: string;
     amountWei: string;
@@ -829,7 +829,7 @@ export interface PaymentProofBundleV2 {
   line: {
     lineId: string;
     payee: string;
-    method: "private" | "public";
+    method: "private" | "public" | "private_routing";
     address: string;
     token: string;
     amountWei: string;
@@ -859,7 +859,7 @@ export interface PaymentProofVerification {
   payerSigner: string | null;
   lineId: string;
   payee: string;
-  method: "private" | "public";
+  method: "private" | "public" | "private_routing";
   token: string;
   amountWei: bigint;
   leaksHeadcountLowerBound: boolean;

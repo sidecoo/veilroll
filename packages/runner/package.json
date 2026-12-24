@@ -7,7 +7,8 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "dry-run:mainnet": "tsx scripts/dry-run-mainnet.ts"
+    "dry-run:mainnet": "tsx scripts/dry-run-mainnet.ts",
+    "private-routing:mainnet": "tsx scripts/private-routing-mainnet.ts"
   },
   "dependencies": {
     "@hinkal/common": "0.4.2",

@@ -42,7 +42,7 @@ export function validateJournalRecord(raw: unknown): JournalRecord {
   }
   if (!isStepId(r.step)) throw new JournalCorruptError("journal record has invalid step");
   if (r.t === "intent") {
-    if (r.method !== "deposit" && r.method !== "private" && r.method !== "public") {
+    if (r.method !== "deposit" && r.method !== "private" && r.method !== "public" && r.method !== "private_routing") {
       throw new JournalCorruptError("intent record has invalid method");
     }
     if (

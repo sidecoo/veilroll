@@ -4,7 +4,7 @@ import { sameAddr } from "./util.js";
 
 export { canonicalPrivateAddress };
 
-export type Method = "private" | "public";
+export type Method = "private" | "public" | "private_routing";
 
 /** One payroll line (spec 3.2). `amount` is in the token's smallest unit. */
 export interface ManifestLine {
@@ -12,7 +12,7 @@ export interface ManifestLine {
   lineId: string;
   payee: string;
   method: Method;
-  /** public: checksummed EVM address. private: canonical Hinkal private address (6 parts, no spaces). */
+  /** public / private_routing: checksummed EVM address. private: canonical Hinkal private address (6 parts, no spaces). */
   address: string;
   /** Checksummed ERC-20 address. */
   token: string;
@@ -164,7 +164,9 @@ export function parseManifestCsv(
     if (ids.has(lineId)) throw new ManifestError(`${where}: duplicate lineId ${lineId}`);
     ids.add(lineId);
     const methodS = col(r, "method");
-    if (methodS !== "private" && methodS !== "public") throw new ManifestError(`${where}: method must be private or public`);
+    if (methodS !== "private" && methodS !== "public" && methodS !== "private_routing") {
+      throw new ManifestError(`${where}: method must be private, public, or private_routing`);
+    }
     const tokenS = col(r, "token");
     if (!isAddress(tokenS)) throw new ManifestError(`${where}: bad token address`);
     const d = dec.get(tokenS.toLowerCase());
@@ -172,11 +174,11 @@ export function parseManifestCsv(
     const addrS = col(r, "address");
     let address: string;
     let akey: string;
-    if (methodS === "public") {
+    if (methodS === "public" || methodS === "private_routing") {
       if (!isAddress(addrS)) throw new ManifestError(`${where}: bad public address`);
       address = getAddress(addrS.toLowerCase());
       if (address === ZeroAddress) throw new ManifestError(`${where}: zero address`);
-      akey = `public:${address.toLowerCase()}`;
+      akey = `${methodS}:${address.toLowerCase()}`;
     } else {
       try {
         const parsed = parsePrivateAddress(addrS);
@@ -222,10 +224,10 @@ const LEAF_TAG = "veilroll/v1/leaf";
 const LEAF_V2_TAG = "veilroll/v2/leaf";
 const EMPTY_V2_TAG = "veilroll/v2/empty";
 const NODE_TAG = "veilroll/v1/node";
-const METHOD_CODE: Record<Method, number> = { private: 0, public: 1 };
+const METHOD_CODE: Record<Method, number> = { private: 0, public: 1, private_routing: 2 };
 
 export function addressBytes(l: Pick<ManifestLine, "method" | "address">): Uint8Array {
-  return l.method === "public" ? getBytes(l.address) : toUtf8Bytes(l.address);
+  return l.method === "private" ? toUtf8Bytes(l.address) : getBytes(l.address);
 }
 
 /** v1 leaf hash (includes seq — matches 2026-12-18 mainnet envelope root). */
@@ -243,7 +245,7 @@ export function leafHash(l: ManifestLine): string {
 export type SlipLineV2 = Omit<ManifestLine, "seq">;
 
 export function leafHashV2(l: SlipLineV2): string {
-  const addrBytes = l.method === "public" ? getBytes(l.address) : toUtf8Bytes(l.address);
+  const addrBytes = l.method === "private" ? toUtf8Bytes(l.address) : getBytes(l.address);
   return keccak256(
     coder.encode(
       ["string", "string", "bytes32", "uint8", "bytes", "address", "uint256", "bytes32", "bytes32"],

@@ -87,36 +87,36 @@
     "kind": "test",
     "chain": "bsc",
     "ref": "packages/core/test/core.test.ts",
-    "what": "@veilroll/core Vitest suite: 21/21 tests passing across 2 files (pure-JS SHA-256 & 64-hex padding, BN254 Poseidon4, v1 + v2 2^8 padded payslips enforcing paddedDepth>=8, 3-tier AuditBundleV2 verifier, offline Hinkal-API-Enclave Sigstore/DSSE ECDSA P-256 verifier, 2026-07 legacy-note py=e*nk double-spend proofs & invariants, anti-25 bps flatFee denomination splitter + Poisson scheduler, Corporate Legal Entity EIP-191 Delegation Certificates, zero-key @hinkal/mcp@0.0.8 Policy Guard, data-backed Privacy Firewall, and lossless accounting CSV)",
-    "at": "2026-12-23T16:40:00Z"
+    "what": "@veilroll/core Vitest suite: 22/22 tests passing across 2 files (pure-JS SHA-256 & 64-hex padding, BN254 Poseidon4, v1 + v2 2^8 padded payslips enforcing paddedDepth>=8, private_routing manifest & DepositOnChainUtxos parsing, 3-tier AuditBundleV2 verifier, offline Hinkal-API-Enclave Sigstore/DSSE ECDSA P-256 verifier, 2026-07 legacy-note py=e*nk double-spend proofs & invariants, anti-25 bps flatFee denomination splitter + Poisson scheduler, Corporate Legal Entity EIP-191 Delegation Certificates, zero-key @hinkal/mcp@0.0.8 Policy Guard incl. deposit_and_withdraw/private_routing, data-backed Privacy Firewall, and lossless accounting CSV)",
+    "at": "2026-12-25T01:40:00Z"
   },
   {
     "kind": "test",
     "chain": "bsc",
     "ref": "packages/audit/test/reconcile.test.ts",
-    "what": "@veilroll/audit Vitest suite: 175/175 tests passing across 11 files (reconciliation, deposit-siphon/relayer-fee/period-replay/BN254/G5-01 stealthAddress-ownership/v3 duplicate-nullifier double-spend red-team regressions, SDK-vs-core Poseidon4 parity, zero-Hinkal-call & behavioral CLI canary redaction isolation across src/ and scripts/audit-live.ts, RFC 4180 CSV + fast-check properties, Merkle root parity, real BSC tx parsing)",
-    "at": "2026-12-23T16:40:00Z"
+    "what": "@veilroll/audit Vitest suite: 178/178 tests passing across 12 files (reconciliation, Hinkal Private Routing depositAndWithdraw / DepositOnChainUtxos reconciliation & foreign-funder fail-closed checks, deposit-siphon/relayer-fee/period-replay/BN254/G5-01 stealthAddress-ownership/v3 duplicate-nullifier double-spend red-team regressions, SDK-vs-core Poseidon4 parity, zero-Hinkal-call & behavioral CLI canary redaction isolation across src/ and scripts/audit-live.ts, RFC 4180 CSV + fast-check properties, Merkle root parity, real BSC tx parsing)",
+    "at": "2026-12-25T01:40:00Z"
   },
   {
     "kind": "test",
     "chain": "bsc",
     "ref": "packages/runner/test/runner.test.ts",
-    "what": "@veilroll/runner Vitest suite: 39/39 tests passing across 3 files (exclusive O_CREAT|O_EXCL lockfile, verified-tx crash recovery, dual-armed gate, cumulative totalMax & 6-UTXO caps, shallow-pool Privacy Firewall & denomination-split schedule plan advisories, fsync schema-validated journal, dual-RPC chainId/receipt checks)",
-    "at": "2026-12-23T16:40:00Z"
+    "what": "@veilroll/runner Vitest suite: 42/42 tests passing across 4 files (exclusive O_CREAT|O_EXCL lockfile, verified-tx crash recovery, Hinkal Private Routing depositAndWithdraw execution & no-auto-resend crash safety, dual-armed gate, cumulative totalMax & 6-UTXO caps, shallow-pool Privacy Firewall & denomination-split schedule plan advisories, fsync schema-validated journal, dual-RPC chainId/receipt checks)",
+    "at": "2026-12-25T01:40:00Z"
   },
   {
     "kind": "test",
     "chain": "bsc",
     "ref": "packages/mcp/test/mcp.test.ts",
-    "what": "@veilroll/mcp Vitest suite: 7/7 tests passing (5 zero-secret content-only offline MCP tools incl. @hinkal/mcp@0.0.8 Policy Guard Bridge and Sigstore/Corporate Delegation verifier, hard key/mnemonic rejection, strict untrusted_text prompt-injection quarantine, esbuild dependency-graph isolation proving zero Hinkal/audit/fs imports, runtime network-block test)",
-    "at": "2026-12-23T16:40:00Z"
+    "what": "@veilroll/mcp Vitest suite: 7/7 tests passing (5 zero-secret content-only offline MCP tools incl. @hinkal/mcp@0.0.8 Policy Guard Bridge with deposit_and_withdraw/private_routing and Sigstore/Corporate Delegation verifier, hard key/mnemonic rejection, strict untrusted_text prompt-injection quarantine, esbuild dependency-graph isolation proving zero Hinkal/audit/fs imports, runtime network-block test)",
+    "at": "2026-12-25T01:40:00Z"
   },
   {
     "kind": "test",
     "chain": "bsc",
     "ref": "apps/web/src/__tests__/app.test.tsx",
-    "what": "@veilroll/web Vitest suite: 18/18 tests passing (single @veilroll/core engine with zero duplicate reconcileOffline, 3-tier live BSC mainnet bundle + 6 real-mainnet tamper attacks incl. Attack #6 Legacy-Note Double-Spend, offline Hinkal-API-Enclave Sigstore verifier, real L001 v1 & v2 contractor slips with Expected Employer binding + Corporate EIP-191 Delegation verifier, Anti-flatFee Denomination Splitter & Poisson scheduler, self-red-flagging Privacy Firewall, 1,363-leaf 64-hex Merkle root alignment, zero duplicate crypto / zero external requests)",
-    "at": "2026-12-23T16:40:00Z"
+    "what": "@veilroll/web Vitest suite: 19/19 tests passing (first-fold live BSC mainnet 4/4 Hinkal pattern strip, zero-network in-browser EIP-191 signing via window.ethereum personal_sign & ephemeral demo key with connect-src none intact, single @veilroll/core engine with zero duplicate reconcileOffline, 3-tier live BSC mainnet bundle + 6 real-mainnet tamper attacks incl. Attack #6 Legacy-Note Double-Spend, offline Hinkal-API-Enclave Sigstore verifier, real L001 v1 & v2 contractor slips with Expected Employer binding + Corporate EIP-191 Delegation verifier, Anti-flatFee Denomination Splitter & Poisson scheduler, self-red-flagging Privacy Firewall, 1,363-leaf 64-hex Merkle root alignment, zero duplicate crypto / zero external requests)",
+    "at": "2026-12-25T01:40:00Z"
   },
   {
     "kind": "audit",
@@ -215,5 +215,26 @@
     "ref": "packages/audit/scripts/sign-delegation.ts",
     "what": "Offline EIP-191 Corporate Legal Entity Delegation Certificate signer (veilroll/v3/corporate-delegation) binding disposable single-period payer EOAs to corporate treasuries with expiry, token, budget, and expected-treasury binding enforcement",
     "at": "2026-12-23T16:55:00Z"
+  },
+  {
+    "kind": "proof",
+    "chain": "bsc",
+    "ref": "packages/runner/scripts/private-routing-mainnet.ts",
+    "what": "Hinkal Private Routing (public-to-public depositAndWithdraw) live BSC Mainnet quote & armed CLI runner verified against deployed DepositOnChainUtxos contract 0x5c678009c53b154dE1baE9a0b6daE5eB9cE902B0 (5,626B bytecode on chainId 56): live quote 0.021595 USDT flat + 25 bps (~0.0241 USDT Hinkal fee + ~0.000033 BNB gas ≈ $0.044 USD net for 1.00 USDT); audit reconciliation verified in packages/audit/test/private-routing.test.ts",
+    "at": "2026-12-25T01:40:00Z"
+  },
+  {
+    "kind": "proof",
+    "chain": "bsc",
+    "ref": "apps/web/src/lib/eip191Signer.ts",
+    "what": "Zero-network in-browser EIP-191 manifest & corporate delegation signer via local window.ethereum personal_sign (EIP-1193 IPC) and offline ephemeral demo wallet, strictly preserving Content-Security-Policy connect-src 'none'",
+    "at": "2026-12-25T01:40:00Z"
+  },
+  {
+    "kind": "audit",
+    "chain": "bsc",
+    "ref": ".github/workflows/ci.yml",
+    "what": "GitHub Actions CI pipeline running typecheck, all 268 tests across 5 packages, static web build, and verify-consistency.mjs on Node 22",
+    "at": "2026-12-25T01:40:00Z"
   }
 ]

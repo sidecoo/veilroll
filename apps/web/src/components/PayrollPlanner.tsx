@@ -2,6 +2,12 @@ import { useMemo, useState } from "react";
 import { formatExactWeiDecimal, formatTokenAmount, type DelayWindowPreset } from "@veilroll/core/src/index.js";
 import { DEFAULT_PAYROLL_CSV, NON_ROUND_PAYROLL_CSV } from "../lib/auditor";
 import {
+  hasInjectedEthereum,
+  signAuditManifestZeroNetwork,
+  type SignedManifestResult,
+  type SignerMode,
+} from "../lib/eip191Signer";
+import {
   DEFAULT_PLANNER_SETTINGS,
   MAINNET_DEMO_PLANNER_SETTINGS,
   evaluatePayrollPlan,
@@ -27,8 +33,45 @@ export function PayrollPlanner() {
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [liveErrorAnnouncement, setLiveErrorAnnouncement] = useState("");
   const [demoSelfAuditActive, setDemoSelfAuditActive] = useState(false);
+  const [signedManifest, setSignedManifest] = useState<SignedManifestResult | null>(null);
+  const [signingBusy, setSigningBusy] = useState(false);
+  const [signingError, setSigningError] = useState<string | null>(null);
 
   const plan = useMemo(() => evaluatePayrollPlan(csvText, settings, crash), [csvText, settings, crash]);
+
+  const handleSignManifest = async (mode: SignerMode) => {
+    setSigningBusy(true);
+    setSigningError(null);
+    try {
+      const res = await signAuditManifestZeroNetwork({
+        lines: plan.lines,
+        period: settings.period,
+        depositAmount: plan.depositAmount,
+        mode,
+      });
+      setSignedManifest(res);
+    } catch (e) {
+      setSignedManifest(null);
+      setSigningError((e as Error).message);
+    } finally {
+      setSigningBusy(false);
+    }
+  };
+
+  const handleDownloadSignedEnvelope = () => {
+    if (!signedManifest) return;
+    const blob = new Blob([JSON.stringify(signedManifest.envelope, null, 2) + "\n"], {
+      type: "application/json;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `veilroll-${signedManifest.envelope.fields.period}-audit-envelope.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
 
   const update = <K extends keyof PlannerSettings>(key: K, value: PlannerSettings[K]) => {
     setDemoSelfAuditActive(false);
@@ -66,7 +109,9 @@ export function PayrollPlanner() {
               shallow-pool privacy leakages, and no-double-pay crash recovery before any period is funded.
             </p>
           </div>
-          <span className="stamp stamp-warn">BROWSER PLANNER ONLY (NO SIGNING)</span>
+          <span className="stamp stamp-pass" data-testid="payer-zero-network-signer-badge">
+            ZERO-NETWORK EIP-191 SIGNER (NO RPC / NO BROADCAST)
+          </span>
         </div>
 
         <div className="notice notice-pass" data-testid="mainnet-proof-completed-banner">
@@ -90,6 +135,100 @@ export function PayrollPlanner() {
             ))}
           </span>
         </div>
+      </section>
+
+      {/* Zero-Network In-Browser EIP-191 Payroll Manifest Signer (Strict CSP connect-src 'none' Intact) */}
+      <section className="ledger-card" aria-labelledby="eip191-signer-heading" data-testid="eip191-manifest-signer">
+        <div className="ledger-card-header">
+          <div>
+            <h3 id="eip191-signer-heading" className="ledger-card-title">
+              Zero-Network In-Browser EIP-191 Payroll Manifest Signer (<span className="mono">veilroll/v1/audit</span>)
+            </h3>
+            <p className="ledger-card-subtitle">
+              Sign the pre-payment <span className="mono">AuditEnvelope</span> directly in the browser via{" "}
+              <span className="mono">window.ethereum</span> (<span className="mono">personal_sign</span> over local EIP-1193 IPC —
+              <strong>0 fetch/XHR/WebSocket calls</strong>, strict CSP <span className="mono">connect-src &apos;none&apos;</span>{" "}
+              100% intact) or test immediately with an offline ephemeral key.
+            </p>
+          </div>
+          <span
+            className={`stamp ${signedManifest?.verification.ok ? "stamp-pass" : "stamp-neutral"}`}
+            data-testid="eip191-sign-status"
+          >
+            {signedManifest?.verification.ok
+              ? signedManifest.mode === "eip1193"
+                ? "EIP-191 SIGNED (WALLET · 0 NETWORK)"
+                : "EIP-191 SIGNED (EPHEMERAL KEY · 0 NETWORK)"
+              : "READY TO SIGN OFFLINE"}
+          </span>
+        </div>
+
+        <div className="control-bar" style={{ marginBlockEnd: "0.75rem" }}>
+          <button
+            type="button"
+            className="btn btn-active"
+            disabled={signingBusy || !plan.ok}
+            data-testid="sign-manifest-wallet-btn"
+            onClick={() => void handleSignManifest("eip1193")}
+          >
+            Sign Manifest with Wallet (personal_sign · 0 Network)
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={signingBusy || !plan.ok}
+            data-testid="sign-manifest-ephemeral-btn"
+            onClick={() => void handleSignManifest("ephemeral_demo")}
+          >
+            Sign with Ephemeral Demo Key (No Wallet Needed)
+          </button>
+          {signedManifest && (
+            <button type="button" className="btn btn-subtle" onClick={handleDownloadSignedEnvelope}>
+              Download audit-envelope.json
+            </button>
+          )}
+        </div>
+
+        <div className="metric-note" style={{ marginBlockEnd: "0.5rem" }}>
+          EIP-1193 Provider Status:{" "}
+          <span className="mono">
+            {hasInjectedEthereum()
+              ? "window.ethereum detected (local IPC personal_sign ready)"
+              : "no wallet extension detected (use Ephemeral Demo Key to verify full EIP-191 flow offline)"}
+          </span>
+        </div>
+
+        {signingError && (
+          <div className="notice notice-fail" role="alert" data-testid="eip191-sign-error">
+            <strong>Signing Notice:</strong> {signingError}
+          </div>
+        )}
+
+        {signedManifest && (
+          <div className="tri-check-box" data-testid="eip191-signed-output">
+            <div className="tri-row">
+              <span className="tri-label">Verified EIP-191 Payer Signer</span>
+              <span className="mono" data-testid="eip191-recovered-signer">
+                {signedManifest.verification.signer} ({signedManifest.verification.ok ? "VERIFY PASS" : "VERIFY FAIL"})
+              </span>
+            </div>
+            <div className="tri-row">
+              <span className="tri-label">Signed Manifest Merkle Root</span>
+              <span className="mono">{signedManifest.envelope.fields.root}</span>
+            </div>
+            <div className="tri-row">
+              <span className="tri-label">Lines / Period / Deposit Plan</span>
+              <span className="mono">
+                {signedManifest.envelope.fields.lineCount} lines · {signedManifest.envelope.fields.period} ·{" "}
+                {formatExactWeiDecimal(plan.depositAmount, 18)} USDT
+              </span>
+            </div>
+            <div className="tri-row">
+              <span className="tri-label">EIP-191 Signature (65 bytes)</span>
+              <span className="mono">{signedManifest.envelope.signature.slice(0, 34)}…{signedManifest.envelope.signature.slice(-16)}</span>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Data-Backed Shallow-Pool Privacy Firewall (No Fake 0-100 Score!) */}
