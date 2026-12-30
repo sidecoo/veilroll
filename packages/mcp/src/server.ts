@@ -1,5 +1,5 @@
 /**
- * Purely offline, zero-secret Veilroll MCP server (v3 — Server-Owned Policy Guard Bridge for @hinkal/mcp@0.0.8).
+ * Purely offline, zero-secret Veilroll MCP server (Server-Owned Policy Guard Bridge for @hinkal/mcp@0.0.8).
  *
  * Security boundaries:
  * - Zero secrets: never accepts private keys, viewing keys, mnemonics, or wallet paths; actively

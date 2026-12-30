@@ -10,12 +10,26 @@ import {
   verifyEnclaveAttestation,
   type AccountingCsvRow,
   type AuditBundleV2,
+  type EnclaveAttestationResult,
+  type LiveEnclaveAttestationResult,
 } from "@veilroll/core/src/index.js";
 import { CHEAT_OPTIONS, LEGACY_DOUBLE_SPEND_MATH_DEMO, applyMainnetBundleCheat, type CheatId } from "../lib/auditor";
 import { MAINNET_AUDIT_BUNDLE_2026_12_18 } from "../data/mainnetProofBundle";
-import { HINKAL_FOUR_PATTERNS, MERKLE_ROOT_PROOF } from "../data/verifiedEvidence";
+import { MAINNET_PRIVATE_ROUTING_BUNDLE_2026_12_24 } from "../data/mainnetPrivateRoutingBundle";
+import { MERKLE_ROOT_PROOF } from "../data/verifiedEvidence";
 
-type AuditorMode = "mainnet_bundle" | "import_bundle";
+export type AuditorDatasetMode = "mainnet_bundle" | "private_routing_bundle" | "import_bundle";
+
+interface AuditorWorkbenchProps {
+  offlineOnly?: boolean;
+  onVerifyLiveEnclave?: (
+    offlineSigstore: EnclaveAttestationResult,
+  ) => Promise<{ nonce: string; result: LiveEnclaveAttestationResult }>;
+  datasetMode?: AuditorDatasetMode;
+  onDatasetModeChange?: (mode: AuditorDatasetMode) => void;
+  activeCheat?: CheatId;
+  onActiveCheatChange?: (cheat: CheatId) => void;
+}
 
 function shortHex(h: string, head = 12, tail = 8): string {
   if (h.length <= head + tail + 2) return h;
@@ -45,9 +59,27 @@ function triggerDownload(filename: string, content: string, mime: string): void 
   URL.revokeObjectURL(url);
 }
 
-export function AuditorWorkbench() {
-  const [mode, setMode] = useState<AuditorMode>("mainnet_bundle");
-  const [activeCheat, setActiveCheat] = useState<CheatId>("none");
+export function AuditorWorkbench({
+  offlineOnly = false,
+  onVerifyLiveEnclave,
+  datasetMode: controlledMode,
+  onDatasetModeChange,
+  activeCheat: controlledCheat,
+  onActiveCheatChange,
+}: AuditorWorkbenchProps = {}) {
+  const [internalMode, setInternalMode] = useState<AuditorDatasetMode>("mainnet_bundle");
+  const [internalCheat, setInternalCheat] = useState<CheatId>("none");
+
+  const mode = controlledMode ?? internalMode;
+  const setMode = (next: AuditorDatasetMode) => {
+    setInternalMode(next);
+    onDatasetModeChange?.(next);
+  };
+  const activeCheat = controlledCheat ?? internalCheat;
+  const setActiveCheat = (next: CheatId) => {
+    setInternalCheat(next);
+    onActiveCheatChange?.(next);
+  };
 
   // Import custom bundle state
   const [importedJson, setImportedJson] = useState("");
@@ -55,16 +87,21 @@ export function AuditorWorkbench() {
   const [importedBundle, setImportedBundle] = useState<AuditBundleV2 | null>(null);
   const [exportNote, setExportNote] = useState<string | null>(null);
 
-  // Hinkal-API-Enclave Sigstore transparency verifier state
+  // Hinkal-API-Enclave 4-layer Sigstore x Live GCP AMD SEV state
   const [enclaveMode, setEnclaveMode] = useState<"official" | "tamper_digest" | "tamper_sig" | "custom">("official");
   const [customDigestTxt, setCustomDigestTxt] = useState<string>(OFFICIAL_HINKAL_ENCLAVE_SNAPSHOT.digestTxt);
   const [customBundleJson, setCustomBundleJson] = useState<string>(OFFICIAL_HINKAL_ENCLAVE_SNAPSHOT.bundleJson);
+  const [liveEnclaveBusy, setLiveEnclaveBusy] = useState(false);
+  const [liveEnclaveError, setLiveEnclaveError] = useState<string | null>(null);
+  const [liveEnclaveResult, setLiveEnclaveResult] = useState<{ nonce: string; result: LiveEnclaveAttestationResult } | null>(
+    null,
+  );
 
   const enclaveResult = useMemo(() => {
     let digestTxt: string = OFFICIAL_HINKAL_ENCLAVE_SNAPSHOT.digestTxt;
     let bundleJson: string = OFFICIAL_HINKAL_ENCLAVE_SNAPSHOT.bundleJson;
     if (enclaveMode === "tamper_digest") {
-      digestTxt = digestTxt.replace("d4ed869e", "deadbeef");
+      digestTxt = digestTxt.replace("a0d915f2", "deadbeef");
     } else if (enclaveMode === "tamper_sig") {
       const parsed = JSON.parse(bundleJson) as { base64Signature: string };
       bundleJson = JSON.stringify({ ...parsed, base64Signature: parsed.base64Signature.slice(0, -4) + "AAAA" });
@@ -75,22 +112,47 @@ export function AuditorWorkbench() {
     return verifyEnclaveAttestation({ digestTxt, bundleJson });
   }, [enclaveMode, customDigestTxt, customBundleJson]);
 
+  const handleVerifyLiveEnclave = async () => {
+    if (offlineOnly || !onVerifyLiveEnclave) return;
+    setLiveEnclaveBusy(true);
+    setLiveEnclaveError(null);
+    try {
+      const res = await onVerifyLiveEnclave(enclaveResult);
+      setLiveEnclaveResult(res);
+    } catch (e) {
+      setLiveEnclaveResult(null);
+      setLiveEnclaveError((e as Error).message);
+    } finally {
+      setLiveEnclaveBusy(false);
+    }
+  };
+
   const activeBundle: AuditBundleV2 | null = useMemo(() => {
     if (mode === "mainnet_bundle") {
       return applyMainnetBundleCheat(MAINNET_AUDIT_BUNDLE_2026_12_18, activeCheat);
+    }
+    if (mode === "private_routing_bundle") {
+      return applyMainnetBundleCheat(MAINNET_PRIVATE_ROUTING_BUNDLE_2026_12_24, activeCheat);
     }
     return importedBundle;
   }, [mode, activeCheat, importedBundle]);
 
   const bundleResult = useMemo(() => {
     if (!activeBundle) return null;
-    return verifyAuditBundle(
-      activeBundle,
-      mode === "mainnet_bundle" && activeCheat === "none" ? "built-in-mainnet-proof" : "third-party-imported",
-    );
+    const isBuiltInUnmodified = (mode === "mainnet_bundle" || mode === "private_routing_bundle") && activeCheat === "none";
+    return verifyAuditBundle(activeBundle, isBuiltInUnmodified ? "built-in-mainnet-proof" : "third-party-imported");
   }, [activeBundle, mode, activeCheat]);
 
-  const activeCheatMeta = CHEAT_OPTIONS.find((c) => c.id === activeCheat)!;
+  const visibleCheats = useMemo(() => {
+    if (mode === "private_routing_bundle") {
+      return CHEAT_OPTIONS.filter((c) =>
+        ["none", "missing_payout", "tampered_amount", "unlisted_outflow", "forged_attestation"].includes(c.id),
+      );
+    }
+    return CHEAT_OPTIONS;
+  }, [mode]);
+
+  const activeCheatMeta = CHEAT_OPTIONS.find((c) => c.id === activeCheat) ?? CHEAT_OPTIONS[0]!;
 
   const handleLoadJsonText = (raw: string) => {
     setImportedJson(raw);
@@ -153,7 +215,13 @@ export function AuditorWorkbench() {
         decimals: dec,
         verdict: line.verifiedInRawReceipt ? "TIER1_VERIFIED" : "FAIL",
         txHash: line.txHash ?? "",
-        proofRef: line.poseidonCheck ? line.poseidonCheck.receiptCommitment : line.logIndex !== undefined ? `logIndex:${line.logIndex}` : "",
+        proofRef: line.poseidonCheck
+          ? line.poseidonCheck.receiptCommitment
+          : line.onChainDepositCheck
+            ? line.onChainDepositCheck.receiptCommitment
+            : line.logIndex !== undefined
+              ? `logIndex:${line.logIndex}`
+              : "",
         memo: "",
         manifestRoot,
         reportHash,
@@ -259,93 +327,24 @@ export function AuditorWorkbench() {
 
   return (
     <div className="panel-inner">
-      {/* First-Fold Live BSC Mainnet Proof & 4/4 Hinkal Pattern Coverage */}
-      <section className="ledger-card" aria-labelledby="mainnet-hero-heading" data-testid="mainnet-hero-strip">
-        <div className="ledger-card-header">
-          <div>
-            <h2 id="mainnet-hero-heading" className="ledger-card-title">
-              Live BSC Mainnet Proof — 4/4 Hinkal Patterns LIVE (6 Real Mainnet Txs)
-            </h2>
-            <p className="ledger-card-subtitle">
-              All 4 Hinkal privacy patterns executed live on BNB Smart Chain Mainnet (<span className="mono">chainId 56</span>,{" "}
-              <span className="mono">0x7cb6…Cfa4</span> &amp; <span className="mono">DepositOnChainUtxos 0x5c67…02B0</span>) and
-              reconciled offline with <strong>0 wei delta</strong>, <strong>0 Hinkal API calls</strong>, pinned{" "}
-              <span className="mono">Hinkal-API-Enclave</span> Sigstore verification, and post-July-2026{" "}
-              <span className="mono">py = e·nk</span> double-spend guards.
-            </p>
-          </div>
-          <div className="control-bar">
-            <span className="stamp stamp-pass" data-testid="hero-live-patterns-badge">
-              4/4 LIVE BSC MAINNET · 6 TXS
-            </span>
-            <span className="stamp stamp-pass" data-testid="hero-sigstore-badge">
-              SIGSTORE: {enclaveResult.ok ? "FULCIO P-384 + REKOR P-256 VERIFIED" : "CHECK FAILED"}
-            </span>
-            <span className="stamp stamp-pass" data-testid="hero-doublespend-badge">
-              2026-07 DOUBLE-SPEND: PASS
-            </span>
-          </div>
-        </div>
-
-        <div className="metric-grid" data-testid="hinkal-four-patterns-grid">
-          {HINKAL_FOUR_PATTERNS.map((p) => (
-            <div key={p.id} className="metric-box" data-testid={`hinkal-pattern-${p.id}`}>
-              <span className="metric-label">
-                {p.code} · {p.flow}
-              </span>
-              <span className="metric-value" style={{ fontSize: "0.95rem" }}>
-                {p.title}
-              </span>
-              <span className="metric-note">
-                <span className="stamp stamp-pass" style={{ fontSize: "0.66rem", padding: "0.1rem 0.35rem" }}>
-                  {p.statusLabel}
-                </span>{" "}
-                <a href={`https://bscscan.com/tx/${p.txHash}`} target="_blank" rel="noopener noreferrer" className="mono">
-                  {p.primaryTxLabel ? `${p.primaryTxLabel}: ` : ""}
-                  {shortHex(p.txHash, 10, 6)} ↗
-                </a>
-                {p.secondaryTxHash && (
-                  <>
-                    {" · "}
-                    <a
-                      href={`https://bscscan.com/tx/${p.secondaryTxHash}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="mono"
-                    >
-                      {p.secondaryTxLabel ? `${p.secondaryTxLabel}: ` : ""}
-                      {shortHex(p.secondaryTxHash, 10, 6)} ↗
-                    </a>
-                  </>
-                )}
-              </span>
-              <span className="metric-note" style={{ marginTop: "0.15rem" }}>
-                {p.detail}
-              </span>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Mode Switcher & Zero-Network Guarantee */}
+      {/* Mode Switcher & Offline Verification Scope */}
       <section className="ledger-card" aria-labelledby="auditor-heading">
         <div className="ledger-card-header">
           <div>
             <h2 id="auditor-heading" className="ledger-card-title">
-              Offline Auditor Workbench — Three-Tier Cryptographic Verification
+              Three-Tier Payroll Auditor &amp; Tamper Lab
             </h2>
             <p className="ledger-card-subtitle">
-              Single <span className="mono">@veilroll/core</span> engine (zero duplicate browser engine). Decodes raw BSC RPC
-              transactions &amp; receipts offline and strictly separates what a keyless browser can verify from what requires the
-              offline CLI viewing key.
+              Single <span className="mono">@veilroll/core</span> engine decodes raw BSC receipts locally and separates
+              browser-verifiable cryptography (Tier 1), BscScan anchors (Tier 2), and CLI viewing-key scope (Tier 3).
             </p>
           </div>
-          <span className="stamp stamp-pass" data-testid="zero-hinkal-badge">
-            Zero calls to api.hinkal.io / enclave
+          <span className="stamp stamp-pass" data-testid="auditor-offline-badge">
+            {offlineOnly ? "This audit page works offline (connect-src 'none')" : "Local Verification · Air-Gapped at /offline.html"}
           </span>
         </div>
 
-        <div className="control-bar no-print" role="group" aria-label="Auditor mode selector">
+        <div className="control-bar no-print" role="group" aria-label="Auditor dataset selector">
           <button
             type="button"
             className={mode === "mainnet_bundle" ? "btn btn-active" : "btn"}
@@ -353,10 +352,24 @@ export function AuditorWorkbench() {
             data-testid="mode-mainnet-bundle"
             onClick={() => {
               setMode("mainnet_bundle");
+              setActiveCheat("none");
               setExportNote(null);
             }}
           >
-            Live BSC Mainnet Proof + 6-Attack Tamper Lab
+            2026-12-18 Shielded Payroll (4 Txs · 1,363-Leaf Root Checked)
+          </button>
+          <button
+            type="button"
+            className={mode === "private_routing_bundle" ? "btn btn-active" : "btn"}
+            aria-pressed={mode === "private_routing_bundle"}
+            data-testid="mode-private-routing-bundle"
+            onClick={() => {
+              setMode("private_routing_bundle");
+              setActiveCheat("none");
+              setExportNote(null);
+            }}
+          >
+            2026-12-24 Private Routing PR-01 (2 Txs · DepositOnChainUtxos)
           </button>
           <button
             type="button"
@@ -372,13 +385,13 @@ export function AuditorWorkbench() {
           </button>
         </div>
 
-        {mode === "mainnet_bundle" && (
+        {(mode === "mainnet_bundle" || mode === "private_routing_bundle") && (
           <div style={{ marginBlockStart: "0.9rem" }} className="no-print">
             <div className="control-bar" role="group" aria-label="Real mainnet tamper attacks">
               <span className="metric-label" style={{ marginInlineEnd: "0.35rem" }}>
-                Tamper Real BSC Mainnet Bundle:
+                Try to Fake the Books (Real BSC Receipts):
               </span>
-              {CHEAT_OPTIONS.map((c) => (
+              {visibleCheats.map((c) => (
                 <button
                   key={c.id}
                   type="button"
@@ -390,13 +403,19 @@ export function AuditorWorkbench() {
                     setExportNote(null);
                   }}
                 >
-                  {c.label}
+                  {c.id === "none"
+                    ? mode === "private_routing_bundle"
+                      ? "Honest Private Routing Baseline (2 Real Txs)"
+                      : c.label
+                    : c.label}
                 </button>
               ))}
             </div>
             <div className={`notice ${activeCheat === "none" ? "notice-pass" : "notice-fail"}`} style={{ marginBlockStart: "0.75rem" }}>
               <strong>{activeCheat === "none" ? "Authentic BSC Mainnet Bundle:" : `Injected Attack (${activeCheatMeta.shortTag}):`}</strong>{" "}
-              {activeCheatMeta.description}
+              {activeCheat === "none" && mode === "private_routing_bundle"
+                ? "Unmodified 2026-12-24 BSC mainnet DepositOnChainUtxos deposit (0x5cdbbe5d…609c) + relayed withdrawal (0x21c6f856…df4f). Separate integration scope from the 2026-12-18 1,363-leaf root-checked payroll period."
+                : activeCheatMeta.description}
             </div>
           </div>
         )}
@@ -415,13 +434,22 @@ export function AuditorWorkbench() {
                 optionally signed by <span className="mono">npm run sign:bundle</span>). Processed 100% locally in memory (max 2 MB).
               </p>
             </div>
-            <button
-              type="button"
-              className="btn btn-subtle"
-              onClick={() => handleLoadJsonText(JSON.stringify(MAINNET_AUDIT_BUNDLE_2026_12_18, null, 2))}
-            >
-              Load Built-In Mainnet Bundle Sample
-            </button>
+            <div className="control-bar">
+              <button
+                type="button"
+                className="btn btn-subtle"
+                onClick={() => handleLoadJsonText(JSON.stringify(MAINNET_AUDIT_BUNDLE_2026_12_18, null, 2))}
+              >
+                Load 12/18 Payroll Bundle
+              </button>
+              <button
+                type="button"
+                className="btn btn-subtle"
+                onClick={() => handleLoadJsonText(JSON.stringify(MAINNET_PRIVATE_ROUTING_BUNDLE_2026_12_24, null, 2))}
+              >
+                Load 12/24 PR-01 Bundle
+              </button>
+            </div>
           </div>
 
           <div
@@ -452,7 +480,7 @@ export function AuditorWorkbench() {
         </section>
       )}
 
-      {/* THREE-TIER BUNDLE VERIFICATION VIEW (REAL BSC MAINNET PROOF OR IMPORTED BUNDLE) */}
+      {/* THREE-TIER BUNDLE VERIFICATION VIEW */}
       {bundleResult && activeBundle && (
         <>
           <section className="ledger-card" aria-labelledby="reconcile-report-heading">
@@ -487,7 +515,7 @@ export function AuditorWorkbench() {
               </div>
             )}
 
-            {/* Strict 3-Tier Cards (Never a single blanket green light) */}
+            {/* Strict 3-Tier Cards */}
             <div className="tier-grid" data-testid="three-tier-summary">
               <div className={`tier-card ${bundleResult.tier1BrowserCrypto.ok ? "tier-1" : "tier-fail"}`}>
                 <div className="tier-header">
@@ -499,7 +527,7 @@ export function AuditorWorkbench() {
                   </span>
                 </div>
                 <p className="tier-desc">
-                  Recomputed strictly from raw CSV, payer EIP-191 signature, and raw BSC RPC receipts (no pre-digested snapshot trusted):
+                  Recomputed locally from raw CSV, payer EIP-191 signature, and raw BSC RPC receipts:
                 </p>
                 <ul className="tier-list">
                   <li>
@@ -529,7 +557,7 @@ export function AuditorWorkbench() {
                     </strong>
                   </li>
                   <li>
-                    Post-July-2026 Double-Spend Invariant:{" "}
+                    Double-Spend &amp; Nullifier Invariant:{" "}
                     <strong data-testid="tier1-double-spend-status">
                       {bundleResult.tier1BrowserCrypto.doubleSpendAudit.ok
                         ? `PASS (${bundleResult.tier1BrowserCrypto.doubleSpendAudit.uniqueNullifiers} unique nullifiers, 0 drain)`
@@ -549,8 +577,7 @@ export function AuditorWorkbench() {
                   </span>
                 </div>
                 <p className="tier-desc">
-                  Self-reported BSC RPC receipts (the keyless browser does not verify block-header MPT proofs). Cross-check these tx
-                  hashes, commitments, and transfer amounts directly on BscScan:
+                  Self-reported BSC RPC receipts (no browser MPT proof). Cross-check these hashes, commitments, and transfers on BscScan:
                 </p>
                 <ul className="tier-list">
                   {bundleResult.tier2ChainAnchors.anchors.map((a) => (
@@ -596,8 +623,8 @@ export function AuditorWorkbench() {
                   </span>
                 </div>
                 <p className="tier-desc">
-                  A keyless browser <strong>cannot mathematically verify</strong> closing dust notes, hidden private outflows, or G5-01{" "}
-                  <span className="mono">stealthAddress</span> ownership. These require running the offline CLI (<span className="mono">npm run audit:live</span>) with{" "}
+                  Closing dust notes, hidden private outflows, and <span className="mono">stealthAddress</span> ownership
+                  require running the offline CLI (<span className="mono">npm run audit:live</span>) with{" "}
                   <span className="mono">nullifyingKey + spendingPublicKey</span>:
                 </p>
                 <ul className="tier-list">
@@ -613,7 +640,7 @@ export function AuditorWorkbench() {
                         <span style={{ color: "var(--ink-secondary)" }}>(Self-attested Veilroll team key; no external CPA)</span>
                       ) : (
                         <span style={{ color: "var(--ink-secondary)" }}>
-                          (Self-attested signer — verify this address matches your known auditor)
+                          (Self-attested signer — verify against your known auditor)
                         </span>
                       ))}
                   </li>
@@ -624,7 +651,9 @@ export function AuditorWorkbench() {
                         ? `PASS at block ${bundleResult.tier3ViewingKeyBoundary.rootCheckBlock?.toLocaleString()}`
                         : bundleResult.tier3ViewingKeyBoundary.status === "ATTESTATION_INVALID"
                           ? "Not attested (signature invalid)"
-                          : "Not attested"}
+                          : mode === "private_routing_bundle"
+                            ? "Not included (separate scope from blk 140,237,525 1,363-leaf root)"
+                            : "Not attested"}
                     </strong>
                   </li>
                   <li>
@@ -643,7 +672,7 @@ export function AuditorWorkbench() {
 
             {activeCheat === "legacy_note_double_spend" && (
               <div className="notice notice-fail" style={{ marginBlockStart: "0.9rem" }} data-testid="legacy-double-spend-proof">
-                <strong>2026-07 $797K Hinkal Legacy-Note Double-Spend Proof (BN254 Field Arithmetic):</strong>
+                <strong>Legacy-Note Double-Spend Defense Proof (BN254 Field Arithmetic):</strong>
                 <div className="tri-check-box" style={{ marginBlockStart: "0.5rem" }}>
                   <div className="tri-row">
                     <span className="tri-label">Legacy Product Collision (e&apos;·nk&apos; = e·nk mod p)</span>
@@ -663,7 +692,7 @@ export function AuditorWorkbench() {
                     </span>
                   </div>
                   <div className="tri-row">
-                    <span className="tri-label">Post-July-2026 nk-Bound Commitment</span>
+                    <span className="tri-label">nk-Bound Commitment Defense</span>
                     <span>
                       {shortHex(LEGACY_DOUBLE_SPEND_MATH_DEMO.nkBoundCommitmentOriginal, 12, 6)} ≠{" "}
                       {shortHex(LEGACY_DOUBLE_SPEND_MATH_DEMO.nkBoundCommitmentForged, 12, 6)} (SUBSTITUTION BLOCKED)
@@ -783,6 +812,37 @@ export function AuditorWorkbench() {
                               </div>
                             </div>
                           )}
+                          {line.onChainDepositCheck && (
+                            <div
+                              className={`tri-check-box ${line.onChainDepositCheck.matched ? "" : "tri-fail"}`}
+                              data-testid="pr-onchain-poseidon-box"
+                            >
+                              <div className="tri-row">
+                                <span className="tri-label">DepositOnChainUtxos Deposit Tx</span>
+                                <span>
+                                  <a
+                                    href={`https://bscscan.com/tx/${line.onChainDepositCheck.depositTxHash}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                  >
+                                    {shortHex(line.onChainDepositCheck.depositTxHash, 14, 8)} ↗
+                                  </a>{" "}
+                                  (blk {line.onChainDepositCheck.depositBlockNumber?.toLocaleString()})
+                                </span>
+                              </div>
+                              <div className="tri-row">
+                                <span className="tri-label">Receipt On-Chain UTXO Commitment</span>
+                                <span>{shortHex(line.onChainDepositCheck.receiptCommitment, 16, 10)}</span>
+                              </div>
+                              <div className="tri-row">
+                                <span className="tri-label">Browser BN254 Poseidon4 Recompute</span>
+                                <span>
+                                  {shortHex(line.onChainDepositCheck.recomputedCommitment, 16, 10)} (
+                                  {line.onChainDepositCheck.matched ? "1/1 MATCH" : "MISMATCH"})
+                                </span>
+                              </div>
+                            </div>
+                          )}
                           {line.reasons.map((r, i) => (
                             <div key={i} style={{ color: "var(--fail)", fontWeight: 600, fontSize: "0.82rem" }}>
                               {r}
@@ -846,7 +906,7 @@ export function AuditorWorkbench() {
                         </span>
                       </div>
                       <div className="tri-row">
-                        <span className="tri-label">Residual Wei (Requires Viewing Key to Prove Unspent)</span>
+                        <span className="tri-label">Residual Wei</span>
                         <span>{tot.unexplainedResidual.toString()} wei</span>
                       </div>
                     </div>
@@ -874,7 +934,7 @@ export function AuditorWorkbench() {
                         {isAttestedRootChecked && bundleResult.tier3ViewingKeyBoundary.cliWarnings.length === 0
                           ? "Attested Root-Checked, 0 Warnings"
                           : bundleResult.tier1BrowserCrypto.cliReportHashIntegrity.matched
-                            ? "Hash Intact — Unattested / With Warnings"
+                            ? "Hash Intact — Separate Integration Scope / Unchecked Root"
                             : "HASH MISMATCH"}
                         )
                       </div>
@@ -893,24 +953,30 @@ export function AuditorWorkbench() {
         </>
       )}
 
-      {/* Official Hinkal-API-Enclave Offline Sigstore / Cosign Transparency Verifier */}
+      {/* 4-Layer End-to-End Hinkal-API-Enclave Hardware Trust Chain Verifier */}
       <section className="ledger-card" aria-labelledby="enclave-sigstore-heading">
         <div className="ledger-card-header">
           <div>
             <h3 id="enclave-sigstore-heading" className="ledger-card-title">
-              Hinkal-API-Enclave Offline Sigstore Transparency Verifier
+              Hinkal-API-Enclave 4-Layer Hardware Trust Chain (Sigstore × Live GCP AMD SEV)
             </h3>
             <p className="ledger-card-subtitle">
-              Verifies Hinkal&apos;s official <span className="mono">Hinkal-Protocol/Hinkal-API-Enclave</span> production{" "}
-              <span className="mono">digest.txt</span> + <span className="mono">bundle.json</span> (pure-JS ECDSA P-256 +
-              ASN.1 DER Fulcio OIDC + Rekor SHA-256 parity) with <strong>zero outbound network calls</strong>.
+              Verifies Hinkal&apos;s official <span className="mono">Hinkal-Protocol/Hinkal-API-Enclave</span> production
+              snapshot (2026-12-30) offline across Fulcio CA (P-384), Rekor v1 (P-256), and Leaf ECDSA P-256 —{" "}
+              {offlineOnly
+                ? "running air-gapped with connect-src 'none' (Layers 1–3 offline)."
+                : "and optionally cross-binds Layer 4 live GCP Confidential Space AMD SEV JWT (/attestation?nonce=) in one click."}
             </p>
           </div>
           <span
             className={`stamp ${enclaveResult.ok ? "stamp-pass" : "stamp-fail"}`}
             data-testid="enclave-attestation-status"
           >
-            {enclaveResult.ok ? "SIGSTORE VERIFIED (PINNED FULCIO CA + REKOR V1)" : "ATTESTATION FAILED"}
+            {enclaveResult.ok
+              ? liveEnclaveResult?.result.ok
+                ? "4/4 LAYERS VERIFIED (SIGSTORE × LIVE AMD SEV)"
+                : "SIGSTORE VERIFIED (LAYERS 1–3 OFFLINE)"
+              : "ATTESTATION FAILED"}
           </span>
         </div>
 
@@ -921,7 +987,7 @@ export function AuditorWorkbench() {
             data-testid="enclave-mode-official"
             onClick={() => setEnclaveMode("official")}
           >
-            Official 2026-12-21 Production Snapshot
+            Official 2026-12-30 Production Snapshot
           </button>
           <button
             type="button"
@@ -946,6 +1012,17 @@ export function AuditorWorkbench() {
           >
             Import Custom digest.txt + bundle.json
           </button>
+          {!offlineOnly && (
+            <button
+              type="button"
+              className="btn btn-active"
+              disabled={liveEnclaveBusy || !enclaveResult.ok}
+              data-testid="verify-live-enclave-btn"
+              onClick={() => void handleVerifyLiveEnclave()}
+            >
+              {liveEnclaveBusy ? "Fetching Live AMD SEV JWT..." : "Verify Live Enclave Now (Layer 4)"}
+            </button>
+          )}
         </div>
 
         {enclaveMode === "custom" && (
@@ -971,43 +1048,76 @@ export function AuditorWorkbench() {
 
         <div className={`tri-check-box ${enclaveResult.ok ? "" : "tri-fail"}`} style={{ marginBlockStart: "0.9rem" }}>
           <div className="tri-row">
-            <span className="tri-label">Deployed Enclave Image Digest</span>
-            <span>{enclaveResult.imageDigest ?? "invalid"}</span>
-          </div>
-          <div className="tri-row">
-            <span className="tri-label">Signed Git Commit SHA (digest.txt == Fulcio OID 57264.1.13)</span>
-            <span>
-              {enclaveResult.gitCommitSha ?? "invalid"} ({enclaveResult.checks.commitShaMatched ? "EXACT MATCH" : "MISMATCH"})
-            </span>
-          </div>
-          <div className="tri-row">
-            <span className="tri-label">Pure-JS ECDSA P-256 Artifact Signature over digest.txt</span>
-            <span>{enclaveResult.checks.ecdsaP256SignatureOk ? "VALID (secp256r1 / SHA-256)" : "FAILED"}</span>
-          </div>
-          <div className="tri-row">
-            <span className="tri-label">Pinned Fulcio Intermediate CA Cert Sig (ECDSA P-384 / SHA-384)</span>
+            <span className="tri-label">Layer 1 · Pinned Fulcio Intermediate CA (ECDSA P-384 / SHA-384)</span>
             <span>{enclaveResult.checks.fulcioCaSignatureOk ? "VALID (O=sigstore.dev, blocks self-signed)" : "FAILED"}</span>
           </div>
           <div className="tri-row">
-            <span className="tri-label">Pinned Rekor v1 SET Signature (ECDSA P-256 / SHA-256)</span>
-            <span>{enclaveResult.checks.rekorSetSignatureOk ? "VALID (logID c0d23d6a…801d)" : "FAILED"}</span>
-          </div>
-          <div className="tri-row">
-            <span className="tri-label">Rekor HashedRekord SHA-256 &amp; Ephemeral Cert Window</span>
+            <span className="tri-label">Layer 2 · Pinned Rekor v1 SET (ECDSA P-256 / SHA-256)</span>
             <span>
-              logIndex {enclaveResult.rekorLogIndex?.toLocaleString() ?? "—"} ·{" "}
-              {enclaveResult.rekorIntegratedAtUtc ?? "—"} (
-              {enclaveResult.checks.payloadDigestMatched && enclaveResult.checks.rekorWindowOk ? "MATCH" : "FAIL"})
+              {enclaveResult.checks.rekorSetSignatureOk
+                ? `VALID (logIndex ${enclaveResult.rekorLogIndex?.toLocaleString() ?? "—"} · ${enclaveResult.rekorIntegratedAtUtc ?? "—"})`
+                : "FAILED"}
             </span>
           </div>
           <div className="tri-row">
-            <span className="tri-label">Exact Hinkal Enclave Workflow SAN &amp; OIDC Issuer</span>
+            <span className="tri-label">Layer 3 · Leaf ECDSA P-256 + Production Workflow SAN &amp; Commit</span>
             <span>
-              {enclaveResult.workflowUri ? shortHex(enclaveResult.workflowUri, 44, 24) : "—"} (
-              {enclaveResult.checks.fulcioIdentityOk ? "enclaveApiGcp.yaml · GitHub OIDC" : "UNTRUSTED"})
+              {enclaveResult.checks.ecdsaP256SignatureOk && enclaveResult.checks.fulcioIdentityOk && enclaveResult.checks.commitShaMatched
+                ? `VALID (${enclaveResult.gitCommitSha?.slice(0, 12)}… · ${enclaveResult.workflowUri ? shortHex(enclaveResult.workflowUri, 36, 22) : ""})`
+                : "FAILED"}
             </span>
+          </div>
+          <div className="tri-row">
+            <span className="tri-label">Verified Container Image Digest (digest.txt)</span>
+            <span>{enclaveResult.imageDigest ?? "invalid"}</span>
           </div>
         </div>
+
+        {liveEnclaveError && (
+          <div className="notice notice-fail" style={{ marginBlockStart: "0.75rem" }} role="alert" data-testid="live-enclave-error">
+            <strong>Live Layer 4 Check Notice:</strong> {liveEnclaveError}
+          </div>
+        )}
+
+        {liveEnclaveResult && (
+          <div
+            className={`tri-check-box ${liveEnclaveResult.result.ok ? "" : "tri-fail"}`}
+            style={{ marginBlockStart: "0.75rem" }}
+            data-testid="live-enclave-result"
+          >
+            <div className="tri-row">
+              <span className="tri-label">Layer 4 · Live GCP Confidential Space RS256 Signature (WebCrypto)</span>
+              <span>
+                {liveEnclaveResult.result.rs256Status} (kid: {liveEnclaveResult.result.kid ?? "—"})
+              </span>
+            </div>
+            <div className="tri-row">
+              <span className="tri-label">Hardware TEE Model / Secure Boot / Debug State</span>
+              <span>
+                {liveEnclaveResult.result.hwmodel ?? "—"} · secboot={String(liveEnclaveResult.result.secboot)} · dbgstat=
+                {liveEnclaveResult.result.dbgstat ?? "—"}
+              </span>
+            </div>
+            <div className="tri-row">
+              <span className="tri-label">Replay-Protection Nonce (eat_nonce == request nonce)</span>
+              <span>
+                {liveEnclaveResult.nonce} ({liveEnclaveResult.result.checks.nonceMatched ? "1/1 MATCH" : "MISMATCH"})
+              </span>
+            </div>
+            <div className="tri-row">
+              <span className="tri-label">End-to-End Binding (Live JWT image_digest == Offline Sigstore)</span>
+              <span>
+                {liveEnclaveResult.result.jwtImageDigest ?? "—"} (
+                {liveEnclaveResult.result.checks.imageDigestMatchedSigstore ? "4-LAYER MATCH PASS" : "MISMATCH"})
+              </span>
+            </div>
+            {liveEnclaveResult.result.hwmodelNote && (
+              <div style={{ fontSize: "0.74rem", color: "var(--ink-secondary)", marginTop: "0.2rem" }}>
+                {liveEnclaveResult.result.hwmodelNote}
+              </div>
+            )}
+          </div>
+        )}
 
         {enclaveResult.problems.length > 0 && (
           <div className="notice notice-fail" style={{ marginBlockStart: "0.75rem" }} role="alert">
@@ -1021,27 +1131,20 @@ export function AuditorWorkbench() {
             </ul>
           </div>
         )}
-
-        <div className="notice notice-warn" style={{ marginBlockStart: "0.75rem" }}>
-          <strong>Candid Offline Static Trust-Root Boundaries:</strong>
-          <ul style={{ margin: "0.35rem 0 0", paddingInlineStart: "1.2rem", fontSize: "0.82rem" }}>
-            {enclaveResult.offlineTrustBoundaries.map((b, i) => (
-              <li key={i}>{b}</li>
-            ))}
-          </ul>
-        </div>
       </section>
 
-      {/* Full-Tree Leaf-0 On-Chain Merkle Root Reconstruction Proof (64-hex padded!) */}
+      {/* Full-Tree Leaf-0 On-Chain Merkle Root Reconstruction Proof (2026-12-18 Period Scope) */}
       <section className="ledger-card" aria-labelledby="merkle-heading">
         <div className="ledger-card-header">
           <div>
             <h3 id="merkle-heading" className="ledger-card-title">
-              BSC Mainnet Hinkal Commitment-Tree Root Verification (Leaves 0 – {(MERKLE_ROOT_PROOF.totalLeaves - 1).toLocaleString()})
+              2026-12-18 Full-Tree Commitment Root Parity (Leaves 0 – {(MERKLE_ROOT_PROOF.totalLeaves - 1).toLocaleString()})
             </h3>
             <p className="ledger-card-subtitle">
-              Rebuilt from leaf 0 through all {MERKLE_ROOT_PROOF.totalLeaves.toLocaleString()} commitments (covering our 4 mainnet payroll transactions) and matched against on-chain{" "}
-              <span className="mono">getRootHash()</span> and <span className="mono">m_index()</span> across two independent BSC RPCs.
+              Rebuilt offline from leaf 0 through all {MERKLE_ROOT_PROOF.totalLeaves.toLocaleString()} commitments covering the
+              2026-12-18 4-tx payroll run and matched against <span className="mono">getRootHash()</span> /{" "}
+              <span className="mono">m_index()</span> at block {MERKLE_ROOT_PROOF.blockNumber.toLocaleString()} across two BSC RPCs
+              (the later 2026-12-24 Private Routing slice at block 141,260,216 is audited separately).
             </p>
           </div>
           <span className="stamp stamp-pass">100% DUAL-RPC ROOT MATCH</span>

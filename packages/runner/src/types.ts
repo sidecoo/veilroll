@@ -33,6 +33,10 @@ export interface RunnerConfig {
   depositToFirstSpendMinutes?: number;
   /** Optional Private Routing (depositAndWithdraw) relayer completion delay in seconds (0..86400). */
   privateRoutingDelaySeconds?: number;
+  /** Optional poll interval in ms while waiting for Private Routing scheduled withdrawal (default 4000). */
+  privateRoutingPollMs?: number;
+  /** Optional timeout in ms while waiting for Private Routing scheduled withdrawal (default max(180s, delay + 300s)). */
+  privateRoutingTimeoutMs?: number;
 }
 
 export interface NoteRef {
@@ -128,7 +132,20 @@ export type JournalRecord =
       attempt: number;
       ts: string;
     }
-  | { t: "result"; step: StepId; attempt: number; txHash: string; block: number; success: boolean; recovered?: boolean; ts: string }
+  | {
+      t: "result";
+      step: StepId;
+      attempt: number;
+      txHash: string;
+      block: number;
+      success: boolean;
+      recovered?: boolean;
+      /** For private_routing steps, records the opening DepositOnChainUtxos tx hash alongside the verified withdrawal txHash. */
+      depositTxHash?: string;
+      /** For private_routing steps, records Hinkal's relayer scheduleId. */
+      scheduleId?: string;
+      ts: string;
+    }
   | { t: "human"; step: StepId; decision: "resend" | "paid" | "unpaid"; note: string; txHash?: string; ts: string };
 
 export type StepState =

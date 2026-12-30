@@ -66,37 +66,79 @@ const allFiles = walkFiles(ROOT).filter((f) => {
   return TEXT_EXTS.has(ext) || path.basename(f) === "_headers";
 });
 
-// 1. Built web artifact _headers & strict CSP check
+// 1. Built web artifact _headers & split dual-boundary CSP check + .gitignore secret guard
+const gitignorePath = path.join(ROOT, ".gitignore");
+if (!fs.existsSync(gitignorePath)) {
+  fail(".gitignore exists", "Missing root .gitignore");
+} else {
+  const gi = fs.readFileSync(gitignorePath, "utf8");
+  if (gi.includes("secrets/") && gi.includes("hinkalKeyValCache.json")) {
+    pass(".gitignore protects secrets/ and hinkalKeyValCache.json");
+  } else {
+    fail(".gitignore secrets guard", "Missing secrets/ or hinkalKeyValCache.json in .gitignore");
+  }
+}
+
 const distHeadersPath = path.join(ROOT, "apps", "web", "dist", "_headers");
 if (!fs.existsSync(distHeadersPath)) {
   fail("dist/_headers exists", `Missing ${distHeadersPath} — run npm run build in apps/web first`);
 } else {
   const hdr = fs.readFileSync(distHeadersPath, "utf8");
-  if (hdr.includes("connect-src 'none'") && hdr.includes("X-Frame-Options: DENY")) {
-    pass("dist/_headers contains strict CSP connect-src 'none' & X-Frame-Options: DENY");
+  const hasSplitDirective = hdr.includes("! Content-Security-Policy");
+  const hasOfflineStrict = hdr.includes("/offline.html") && hdr.includes("connect-src 'none'");
+  const hasPayAllowlist = hdr.includes("/pay") && hdr.includes("https://api.hinkal.io");
+  const hasFrameDeny = hdr.includes("X-Frame-Options: DENY");
+  if (hasSplitDirective && hasOfflineStrict && hasPayAllowlist && hasFrameDeny) {
+    pass("dist/_headers contains split CSP (! Content-Security-Policy), strict /offline.html connect-src 'none', allowlisted /pay, & X-Frame-Options: DENY");
   } else {
-    fail("dist/_headers CSP", "Missing connect-src 'none' or X-Frame-Options: DENY");
+    fail("dist/_headers split CSP", "Missing ! Content-Security-Policy, /offline.html connect-src 'none', /pay allowlist, or X-Frame-Options: DENY");
   }
 }
 
-// 2. Built index.html has zero external script/stylesheet/CDN URLs
-const distIndexPath = path.join(ROOT, "apps", "web", "dist", "index.html");
-if (!fs.existsSync(distIndexPath)) {
-  fail("dist/index.html exists", "Missing apps/web/dist/index.html");
-} else {
-  const html = fs.readFileSync(distIndexPath, "utf8");
-  if (/https?:\/\//i.test(html)) {
-    fail("dist/index.html zero external URLs", "Found external http(s) URL in built index.html");
+// 2. Built multi-entry HTML files (index.html, pay/index.html, offline.html) have zero external script/CDN URLs & offline.html enforces connect-src 'none'
+for (const relHtml of ["index.html", "pay/index.html", "offline.html"]) {
+  const fullHtml = path.join(ROOT, "apps", "web", "dist", ...relHtml.split("/"));
+  if (!fs.existsSync(fullHtml)) {
+    fail(`dist/${relHtml} exists`, `Missing ${fullHtml}`);
   } else {
-    pass("dist/index.html has zero external script/CDN URLs");
+    const html = fs.readFileSync(fullHtml, "utf8");
+    if (/https?:\/\//i.test(html)) {
+      fail(`dist/${relHtml} zero external URLs`, `Found external http(s) URL in built ${relHtml}`);
+    } else if (html.includes("vendor-hinkal-live")) {
+      fail(`dist/${relHtml} lazy SDK isolation`, `Static reference to vendor-hinkal-live found in built ${relHtml}`);
+    } else if (relHtml === "offline.html" && !html.includes("connect-src 'none'")) {
+      fail("dist/offline.html meta CSP", "Missing connect-src 'none' in built offline.html");
+    } else {
+      pass(`dist/${relHtml} exists with zero external CDN URLs, zero static Hinkal SDK preload${relHtml === "offline.html" ? ", and connect-src 'none'" : ""}`);
+    }
   }
 }
 
-// 3. Forbidden string scan (both backslash AND forward-slash private paths)
+const distAssetsDir = path.join(ROOT, "apps", "web", "dist", "assets");
+if (fs.existsSync(distAssetsDir)) {
+  const offlineChunks = fs.readdirSync(distAssetsDir).filter((f) => f.startsWith("offline-") && f.endsWith(".js"));
+  const badOfflineRefs = [];
+  for (const chunk of offlineChunks) {
+    const raw = fs.readFileSync(path.join(distAssetsDir, chunk), "utf8");
+    if (/vendor-hinkal-live|hinkalBrowserClient|liveEnclaveClient/i.test(raw)) {
+      badOfflineRefs.push(chunk);
+    }
+  }
+  if (offlineChunks.length === 0) {
+    fail("dist offline chunk exists", "No offline-*.js chunk found in apps/web/dist/assets");
+  } else if (badOfflineRefs.length > 0) {
+    fail("dist offline chunk air-gap isolation", `Offline bundle references live SDK/network chunks: ${badOfflineRefs.join(", ")}`);
+  } else {
+    pass("dist offline chunk strictly isolated (zero vendor-hinkal-live / hinkalBrowserClient / liveEnclaveClient refs)");
+  }
+}
+
+// 3. Forbidden string scan (both backslash AND forward-slash private paths + AI/TTS self-disclosure guard)
 const forbiddenPatterns = [
   { name: "Legacy boowenchen/veilroll link", re: /boowenchen\/veilroll/i },
   { name: "AI attribution footer", re: /co-authored-by:\s*(claude|gpt|gemini|openai|anthropic)/i },
   { name: "AI generation credit", re: /generated (with|by) (claude|gpt|gemini|antigravity)/i },
+  { name: "TTS / synthesized voiceover self-disclosure", re: /\b(synthesized\s+[^.\n]*voiceover|edge-tts|ai\s+voiceover|tts\s+narration)\b/i },
   { name: "Private Windows drive path", re: /[A-Z]:[\\/](AI|Users)[\\/]/ },
   { name: "Local secrets key path", re: /secrets\/(period|contractor)-2026-12-18/i },
 ];

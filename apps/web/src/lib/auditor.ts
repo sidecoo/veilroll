@@ -128,23 +128,34 @@ export function applyMainnetBundleCheat(base: AuditBundleV2, cheat: CheatId): Au
   if (cheat === "none") return b;
 
   if (cheat === "missing_payout") {
-    // Strip the public L002 payout Transfer log from the real L002 BSC receipt (tx 0x2a6e...)
-    const l002Rec = b.rpcRecords.find((r) => (r.tx.hash ?? "").toLowerCase().startsWith("0x2a6ec93d"));
+    // Works for both 2026-12-18 (L002) and 2026-12-24 Private Routing (PR-01) bundles
+    const l002Rec = b.rpcRecords.find(
+      (r) =>
+        (r.tx.hash ?? "").toLowerCase().startsWith("0x2a6ec93d") ||
+        (r.tx.hash ?? "").toLowerCase().startsWith("0x21c6f856"),
+    );
     if (l002Rec) {
-      const targetTopic = padTopicAddr("0xC4B42a9dE1eFe79A85F27e7B21b3F2D21cD6E2A5");
-      // Keep relayer fee Transfer, remove the 0.80 USDT payout Transfer (amount = 800000000000000000 = 0x0b1a2bc2ec500000)
+      const targetTopics = new Set([
+        padTopicAddr("0xC4B42a9dE1eFe79A85F27e7B21b3F2D21cD6E2A5"),
+        padTopicAddr("0x020A191d34d12A676d0f911199887c9CBaB88491"),
+        padTopicAddr("0xb892BaBCccf960df10f84830060B5287416e2939"),
+      ]);
       l002Rec.receipt.logs = l002Rec.receipt.logs.filter((lg) => {
         if (lg.topics[0]?.toLowerCase() !== TOPIC_TRANSFER) return true;
-        if (lg.topics[2]?.toLowerCase() === targetTopic) return false;
+        if (lg.topics[2] && targetTopics.has(lg.topics[2].toLowerCase())) return false;
         const val = BigInt(lg.data || "0x0");
-        return val !== 800000000000000000n;
+        return val !== 800000000000000000n && val !== 1000000000000000000n;
       });
     }
     return b;
   }
 
   if (cheat === "tampered_amount") {
-    b.manifestCsv = b.manifestCsv.replace(",0.80,2026-12-18-private-payroll-proof,", ",0.90,2026-12-18-private-payroll-proof,");
+    if (b.manifestCsv.includes(",0.80,2026-12-18-private-payroll-proof,")) {
+      b.manifestCsv = b.manifestCsv.replace(",0.80,2026-12-18-private-payroll-proof,", ",0.90,2026-12-18-private-payroll-proof,");
+    } else if (b.manifestCsv.includes(",1.00,bsc-mainnet-private-routing,")) {
+      b.manifestCsv = b.manifestCsv.replace(",1.00,bsc-mainnet-private-routing,", ",1.25,bsc-mainnet-private-routing,");
+    }
     return b;
   }
 
@@ -157,7 +168,11 @@ export function applyMainnetBundleCheat(base: AuditBundleV2, cheat: CheatId): Au
   }
 
   if (cheat === "unlisted_outflow") {
-    const l002Rec = b.rpcRecords.find((r) => (r.tx.hash ?? "").toLowerCase().startsWith("0x2a6ec93d"));
+    const l002Rec = b.rpcRecords.find(
+      (r) =>
+        (r.tx.hash ?? "").toLowerCase().startsWith("0x2a6ec93d") ||
+        (r.tx.hash ?? "").toLowerCase().startsWith("0x21c6f856"),
+    );
     if (l002Rec) {
       l002Rec.receipt.logs.push({
         address: USDT_BSC,
@@ -275,9 +290,16 @@ export const DEFAULT_PAYROLL_CSV = [
   `4,PAY-04,Technical Writer,public,${PUBLIC_ADDR_4},${USDT_BSC},650,2026-12 protocol docs,0x0000000000000000000000000000000000000000000000000000000000000004`,
 ].join("\n");
 
-/** Realistic non-round contractor salaries for demonstrating Veilroll v4 Anti-flatFee Denomination Splitting. */
+/** Realistic non-round contractor salaries for demonstrating Veilroll Anti-flatFee Denomination Splitting. */
 export const NON_ROUND_PAYROLL_CSV = [
   "seq,lineId,payee,method,address,token,amount,memo,salt",
   `1,PAY-01,Core Protocol Eng,private,"${PRIVATE_ADDR_1}",${USDT_BSC},1347,2026-12 sprint + bonus,0x0000000000000000000000000000000000000000000000000000000000000011`,
   `2,PAY-02,Security Reviewer,private,"${PRIVATE_ADDR_2}",${USDT_BSC},2890,2026-12 audit retainer,0x0000000000000000000000000000000000000000000000000000000000000012`,
+].join("\n");
+
+/** Ready-to-run 1->3 standard-denomination Hinkal Private Routing batch CSV for /pay live testing. */
+export const BATCH_PRIVATE_ROUTING_CSV = [
+  "seq,lineId,payee,method,address,token,amount,memo,salt",
+  `1,PR-B1,Contractor Alpha,private_routing,${getAddress("0x020A191d34d12A676d0f911199887c9CBaB88491")},${USDT_BSC},0.50,v6-batch-private-routing,0x0000000000000000000000000000000000000000000000000000000000000021`,
+  `2,PR-B2,Contractor Beta,private_routing,${getAddress("0xb892BaBCccf960df10f84830060B5287416e2939")},${USDT_BSC},0.50,v6-batch-private-routing,0x0000000000000000000000000000000000000000000000000000000000000022`,
 ].join("\n");

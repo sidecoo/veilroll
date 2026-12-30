@@ -69,7 +69,7 @@ export interface PrivacyFirewallInput {
   reusedPayerAddress: boolean;
   /** Number of unspent UTXOs in the shielded account. */
   unspentUtxoCount: number;
-  /** Optional: true when private payouts have been split into standard denomination buckets via Veilroll v3 scheduler. */
+  /** Optional: true when private payouts have been split into standard denomination buckets via Veilroll's denomination splitter. */
   denominationSplitApplied?: boolean;
   decimals?: number;
 }

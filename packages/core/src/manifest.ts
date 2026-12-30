@@ -20,6 +20,16 @@ export interface ManifestLine {
   memo: string;
   /** 0x + 32 bytes, lowercase. */
   salt: string;
+  /** Optional parent payroll line ID when this line is a denomination-split leg (encoded via `[parent:<id>]` in memo). */
+  parentLineId?: string;
+}
+
+const PARENT_LINE_TAG_RE = /\[parent:([A-Za-z0-9._-]{1,64})\]/;
+
+/** Extracts a denomination-split parent line ID from a structured memo prefix/tag (`[parent:<id>]`). */
+export function extractParentLineId(memo: string): string | undefined {
+  const m = PARENT_LINE_TAG_RE.exec(memo);
+  return m ? m[1] : undefined;
 }
 
 export class ManifestError extends Error {}
@@ -151,7 +161,8 @@ export function parseManifestCsv(
   const col = (r: string[], name: (typeof CSV_COLUMNS)[number]): string => r[header.indexOf(name)]!;
   const lines: ManifestLine[] = [];
   const ids = new Set<string>();
-  const addrs = new Set<string>();
+  const addrs = new Map<string, string | null>();
+  const parentGroups = new Map<string, { method: Method; akey: string; token: string }>();
   rows.slice(1).forEach((r, idx) => {
     const where = `row ${idx + 2}`;
     if (r.length !== header.length) throw new ManifestError(`${where}: expected ${header.length} fields, got ${r.length} (truncated or malformed)`);
@@ -188,8 +199,27 @@ export function parseManifestCsv(
         throw new ManifestError(`${where}: bad private address (${(e as Error).message})`);
       }
     }
-    if (addrs.has(akey)) throw new ManifestError(`${where}: duplicate address`);
-    addrs.add(akey);
+    const memoVal = col(r, "memo");
+    const parentLineId = extractParentLineId(memoVal);
+    const normToken = getAddress(tokenS.toLowerCase());
+    if (addrs.has(akey)) {
+      const existingParent = addrs.get(akey);
+      if (!parentLineId || existingParent !== parentLineId) {
+        throw new ManifestError(`${where}: duplicate address`);
+      }
+    } else {
+      addrs.set(akey, parentLineId ?? null);
+    }
+    if (parentLineId) {
+      const prev = parentGroups.get(parentLineId);
+      if (prev) {
+        if (prev.method !== methodS || prev.akey !== akey || prev.token.toLowerCase() !== normToken.toLowerCase()) {
+          throw new ManifestError(`${where}: split legs for parentLineId ${parentLineId} must share identical method, recipient address, and token`);
+        }
+      } else {
+        parentGroups.set(parentLineId, { method: methodS, akey, token: normToken });
+      }
+    }
     const saltS = col(r, "salt");
     if (!/^0x[0-9a-fA-F]{64}$/.test(saltS)) throw new ManifestError(`${where}: salt must be 0x + 32 bytes`);
     let amount: bigint;
@@ -204,10 +234,11 @@ export function parseManifestCsv(
       payee: col(r, "payee"),
       method: methodS,
       address,
-      token: getAddress(tokenS.toLowerCase()),
+      token: normToken,
       amount,
-      memo: col(r, "memo"),
+      memo: memoVal,
       salt: saltS.toLowerCase(),
+      ...(parentLineId ? { parentLineId } : {}),
     });
   });
   lines.sort((a, b) => a.seq - b.seq);

@@ -1,12 +1,18 @@
-import { useMemo, useState } from "react";
-import { formatExactWeiDecimal, formatTokenAmount, type DelayWindowPreset } from "@veilroll/core/src/index.js";
-import { DEFAULT_PAYROLL_CSV, NON_ROUND_PAYROLL_CSV } from "../lib/auditor";
+import { useMemo, useState, type ChangeEvent } from "react";
+import {
+  exportSplitManifestCsv,
+  formatExactWeiDecimal,
+  formatTokenAmount,
+  type DelayWindowPreset,
+} from "@veilroll/core/src/index.js";
+import { BATCH_PRIVATE_ROUTING_CSV, DEFAULT_PAYROLL_CSV, NON_ROUND_PAYROLL_CSV } from "../lib/auditor";
 import {
   hasInjectedEthereum,
   signAuditManifestZeroNetwork,
   type SignedManifestResult,
   type SignerMode,
 } from "../lib/eip191Signer";
+import type { LiveBscQuote, LiveExecutionOutcome, LiveExecutionProgress } from "../lib/hinkalBrowserClient";
 import {
   DEFAULT_PLANNER_SETTINGS,
   MAINNET_DEMO_PLANNER_SETTINGS,
@@ -15,9 +21,17 @@ import {
   type PlannerSettings,
 } from "../lib/planner";
 import { MAINNET_AUDIT_BUNDLE_2026_12_18 } from "../data/mainnetProofBundle";
-import { LIVE_MAINNET_PROOF } from "../data/verifiedEvidence";
+import { LIVE_MAINNET_PROOF, LIVE_PRIVATE_ROUTING_PROOF } from "../data/verifiedEvidence";
 
 const DELAY_WINDOWS: DelayWindowPreset[] = ["15m", "30m", "1h", "24h"];
+const LIVE_PR_DELAY_OPTIONS: { label: string; seconds: number }[] = [
+  { label: "Fast (0s)", seconds: 0 },
+  { label: "5 min", seconds: 300 },
+  { label: "15 min", seconds: 900 },
+  { label: "30 min", seconds: 1800 },
+  { label: "1 hour", seconds: 3600 },
+  { label: "24 hours", seconds: 86400 },
+];
 
 const CRASH_SCENARIOS: { id: CrashScenario; label: string }[] = [
   { id: "clean", label: "Normal Completion" },
@@ -36,8 +50,87 @@ export function PayrollPlanner() {
   const [signedManifest, setSignedManifest] = useState<SignedManifestResult | null>(null);
   const [signingBusy, setSigningBusy] = useState(false);
   const [signingError, setSigningError] = useState<string | null>(null);
+  const [splitCompiledNote, setSplitCompiledNote] = useState<string | null>(null);
+
+  // Live BSC Mainnet Hinkal SDK execution state (strictly lazy-loaded on click)
+  const [liveMode, setLiveMode] = useState<"private_routing" | "deposit" | "transfer">("private_routing");
+  const [liveDelaySec, setLiveDelaySec] = useState<number>(300);
+  const [liveQuoteBusy, setLiveQuoteBusy] = useState(false);
+  const [liveQuote, setLiveQuote] = useState<LiveBscQuote | null>(null);
+  const [liveQuoteError, setLiveQuoteError] = useState<string | null>(null);
+  const [liveExecBusy, setLiveExecBusy] = useState(false);
+  const [liveProgress, setLiveProgress] = useState<LiveExecutionProgress | null>(null);
+  const [liveOutcome, setLiveOutcome] = useState<LiveExecutionOutcome | null>(null);
+  const [liveExecError, setLiveExecError] = useState<string | null>(null);
 
   const plan = useMemo(() => evaluatePayrollPlan(csvText, settings, crash), [csvText, settings, crash]);
+
+  const handleCsvUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 512 * 1024) {
+      setLiveExecError("CSV file exceeds 512 KB safety limit.");
+      return;
+    }
+    setCsvText(await file.text());
+    setSplitCompiledNote(null);
+  };
+
+  const handleFetchLiveQuote = async () => {
+    setLiveQuoteBusy(true);
+    setLiveQuoteError(null);
+    try {
+      const { fetchLiveBscHinkalQuote } = await import("../lib/hinkalBrowserClient");
+      const q = await fetchLiveBscHinkalQuote(plan.lines);
+      setLiveQuote(q);
+    } catch (e) {
+      setLiveQuote(null);
+      setLiveQuoteError((e as Error).message);
+    } finally {
+      setLiveQuoteBusy(false);
+    }
+  };
+
+  const handleExecuteLivePayroll = async () => {
+    setLiveExecBusy(true);
+    setLiveExecError(null);
+    setLiveOutcome(null);
+    try {
+      const { executeLiveHinkalPayout } = await import("../lib/hinkalBrowserClient");
+      const res = await executeLiveHinkalPayout({
+        mode: liveMode,
+        lines: plan.lines,
+        depositAmountWei: plan.depositAmount,
+        delaySeconds: liveDelaySec,
+        onProgress: setLiveProgress,
+      });
+      setLiveOutcome(res);
+    } catch (e) {
+      setLiveExecError((e as Error).message);
+    } finally {
+      setLiveExecBusy(false);
+    }
+  };
+
+  const handleCompileSplitManifest = () => {
+    if (plan.lines.length === 0) return;
+    const exported = exportSplitManifestCsv(plan.denominationSchedule, plan.lines, {
+      saltSeed: `split-${settings.period}-${settings.windowPreset}`,
+    });
+    setCsvText(exported.csv.trimEnd());
+    setSettings((prev) => ({
+      ...prev,
+      denominationSplitEnabled: true,
+      publicRefundToPayer: false,
+      depositUsdt: formatExactWeiDecimal(
+        plan.totalLines + plan.denominationSchedule.metrics.feesAfterWei + 2_000_000_000_000_000_000n,
+        18,
+      ),
+    }));
+    setSplitCompiledNote(
+      `Compiled ${plan.lines.length} lines into ${exported.lines.length} executable standard-denomination child legs with [parent:<lineId>] tags for closed-loop EIP-191 signing and @veilroll/audit reconciliation.`,
+    );
+  };
 
   const handleSignManifest = async (mode: SignerMode) => {
     setSigningBusy(true);
@@ -93,63 +186,242 @@ export function PayrollPlanner() {
     setCsvText(MAINNET_AUDIT_BUNDLE_2026_12_18.manifestCsv);
     setSettings(MAINNET_DEMO_PLANNER_SETTINGS);
     setDemoSelfAuditActive(true);
+    setSplitCompiledNote(null);
   };
 
   return (
     <div className="panel-inner">
-      {/* Execution Boundary & Completed Mainnet Proof */}
-      <section className="ledger-card" aria-labelledby="planner-heading">
+      {/* Live BSC Mainnet Pay Console (Lazy @hinkal/common@0.4.2 + MetaMask) */}
+      <section className="ledger-card live-console-card" aria-labelledby="live-pay-heading" data-testid="live-pay-console">
         <div className="ledger-card-header">
           <div>
-            <h2 id="planner-heading" className="ledger-card-title">
-              Payer Pre-Flight Planner, Shallow-Pool Firewall &amp; Crash-Safe Runner
+            <h2 id="live-pay-heading" className="ledger-card-title">
+              Live BSC Mainnet Pay Console — Powered by <span className="mono">@hinkal/common@0.4.2</span>
             </h2>
             <p className="ledger-card-subtitle">
-              Validates RFC 4180 CSV syntax, per-line and journal-backed caps, Hinkal&apos;s 6-UTXO circuit limit, empirical
-              shallow-pool privacy leakages, and no-double-pay crash recovery before any period is funded.
+              Import or edit a payroll CSV, fetch live BSC Mainnet Hinkal fees (no wallet funds required), and execute{" "}
+              <strong>Private Routing batches</strong> (<span className="mono">depositAndWithdraw</span>),{" "}
+              <strong>Shield Deposit</strong> (<span className="mono">deposit</span>), or{" "}
+              <strong>Private Transfer</strong> (<span className="mono">transfer</span>) directly with MetaMask. SDK is
+              lazy-loaded on click (0 network requests on page load).
             </p>
           </div>
-          <span className="stamp stamp-pass" data-testid="payer-zero-network-signer-badge">
-            ZERO-NETWORK EIP-191 SIGNER (NO RPC / NO BROADCAST)
+          <span className="stamp stamp-pass" data-testid="live-sdk-badge">
+            LIVE HINKAL SDK · LAZY LOADED
           </span>
         </div>
 
+        <div className="control-bar" style={{ marginBlockEnd: "0.75rem" }}>
+          <button
+            type="button"
+            className="btn btn-active"
+            data-testid="load-batch-pr-preset"
+            onClick={() => {
+              setDemoSelfAuditActive(false);
+              setSplitCompiledNote(null);
+              setCsvText(BATCH_PRIVATE_ROUTING_CSV);
+              setLiveMode("private_routing");
+              setSettings((prev) => ({
+                ...prev,
+                period: "2026-12-30-v6-batch-pr",
+                perLineMaxUsdt: "5",
+                totalMaxUsdt: "10",
+                depositUsdt: "5",
+                refundReserveUsdt: "0.05",
+              }));
+            }}
+          >
+            Load 1→2 Private Routing Batch (0.50 + 0.50 USDT)
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setDemoSelfAuditActive(false);
+              setSplitCompiledNote(null);
+              setCsvText(DEFAULT_PAYROLL_CSV);
+              setSettings(DEFAULT_PLANNER_SETTINGS);
+            }}
+          >
+            Load 4-Line Mixed Payroll
+          </button>
+          <label className="btn btn-subtle" style={{ cursor: "pointer" }}>
+            Import CSV File
+            <input type="file" accept=".csv,text/csv" onChange={handleCsvUpload} style={{ display: "none" }} />
+          </label>
+        </div>
+
+        <div className="field" style={{ marginBlockEnd: "0.85rem" }}>
+          <label htmlFor="payroll-csv-input">
+            Payroll Manifest CSV ({plan.lines.length} parsed lines · Total {formatTokenAmount(plan.totalLines)} USDT)
+          </label>
+          <textarea
+            id="payroll-csv-input"
+            data-testid="payroll-csv-textarea"
+            value={csvText}
+            onChange={(e) => {
+              setCsvText(e.target.value);
+              setSplitCompiledNote(null);
+            }}
+          />
+        </div>
+
+        <div className="form-grid" style={{ marginBlockEnd: "0.85rem" }}>
+          <div className="field">
+            <label htmlFor="live-hinkal-mode">Hinkal Execution Path</label>
+            <select
+              id="live-hinkal-mode"
+              data-testid="live-mode-select"
+              value={liveMode}
+              onChange={(e) => setLiveMode(e.target.value as "private_routing" | "deposit" | "transfer")}
+            >
+              <option value="private_routing">Private Routing Batch (depositAndWithdraw · 1 tx → N payees)</option>
+              <option value="deposit">Shield Deposit (Public → Shielded pool)</option>
+              <option value="transfer">Private Stealth Transfer (Shielded → Shielded)</option>
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="live-pr-delay">Private Routing Relayer Delay</label>
+            <select
+              id="live-pr-delay"
+              value={liveDelaySec}
+              onChange={(e) => setLiveDelaySec(Number(e.target.value))}
+            >
+              {LIVE_PR_DELAY_OPTIONS.map((o) => (
+                <option key={o.seconds} value={o.seconds}>
+                  {o.label} ({o.seconds}s)
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="control-bar" style={{ marginBlockEnd: "0.85rem" }}>
+          <button
+            type="button"
+            className="btn btn-active"
+            disabled={liveQuoteBusy}
+            data-testid="fetch-live-quote-btn"
+            onClick={() => void handleFetchLiveQuote()}
+          >
+            {liveQuoteBusy ? "Quoting Live BSC Mainnet..." : "Fetch Live BSC Mainnet Quote & Pool Root (0-Fund)"}
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={liveExecBusy || !plan.ok}
+            data-testid="execute-live-hinkal-btn"
+            onClick={() => void handleExecuteLivePayroll()}
+          >
+            {liveExecBusy ? "Executing via MetaMask..." : "Connect MetaMask & Execute via Hinkal"}
+          </button>
+          <a className="btn btn-subtle" href="/offline.html">
+            Need Air-Gapped Offline Audit? (/offline.html) ↗
+          </a>
+        </div>
+
+        {liveQuoteError && (
+          <div className="notice notice-fail" role="alert" data-testid="live-quote-error" style={{ marginBlockEnd: "0.75rem" }}>
+            <strong>Live Quote Notice:</strong> {liveQuoteError}
+          </div>
+        )}
+
+        {liveQuote && (
+          <div className="tri-check-box" data-testid="live-quote-output" style={{ marginBlockEnd: "0.75rem" }}>
+            <div className="tri-row">
+              <span className="tri-label">Live BSC Mainnet Block &amp; RPC</span>
+              <span>
+                Block #{liveQuote.blockNumber.toLocaleString()} ({liveQuote.rpcUrl})
+              </span>
+            </div>
+            <div className="tri-row">
+              <span className="tri-label">Live Hinkal Pool Root / Leaves (m_index)</span>
+              <span>
+                {liveQuote.hinkalOnChainRoot.slice(0, 18)}… ({liveQuote.hinkalLeafCount.toLocaleString()} leaves)
+              </span>
+            </div>
+            <div className="tri-row">
+              <span className="tri-label">Live Hinkal Fee Quote (USDT)</span>
+              <span>
+                flatFee {liveQuote.flatFeeUsdt.slice(0, 10)} USDT + {liveQuote.variableRateBps} bps · Gas{" "}
+                {liveQuote.gasPriceGwei} gwei (~{liveQuote.estimatedGasBnb} BNB)
+              </span>
+            </div>
+            <div className="tri-row">
+              <span className="tri-label">Batch Total ({liveQuote.recipientCount} legs)</span>
+              <span>
+                Net {liveQuote.totalNetUsdt} USDT → Gross {liveQuote.totalGrossUsdt} USDT (Fee {liveQuote.totalHinkalFeeUsdt}{" "}
+                USDT)
+              </span>
+            </div>
+          </div>
+        )}
+
+        {liveProgress && (
+          <div className="notice notice-warn" role="status" style={{ marginBlockEnd: "0.75rem" }}>
+            <strong>[{liveProgress.stage.toUpperCase()}]</strong> {liveProgress.message}
+          </div>
+        )}
+
+        {liveExecError && (
+          <div className="notice notice-fail" role="alert" data-testid="live-exec-error" style={{ marginBlockEnd: "0.75rem" }}>
+            <strong>Execution Notice:</strong> {liveExecError}
+          </div>
+        )}
+
+        {liveOutcome && (
+          <div className="notice notice-pass" data-testid="live-exec-outcome" style={{ marginBlockEnd: "0.75rem" }}>
+            <strong>Live Hinkal Execution Submitted ({liveOutcome.mode}):</strong> Payer{" "}
+            <span className="mono">{liveOutcome.payerAddress}</span>
+            {liveOutcome.depositTxHash && (
+              <div>
+                Deposit:{" "}
+                <a href={`https://bscscan.com/tx/${liveOutcome.depositTxHash}`} target="_blank" rel="noopener noreferrer" className="mono">
+                  {liveOutcome.depositTxHash} ↗
+                </a>
+              </div>
+            )}
+            {liveOutcome.scheduleId && (
+              <div>
+                Schedule <span className="mono">{liveOutcome.scheduleId}</span> — Status:{" "}
+                <strong>{liveOutcome.scheduleStatus}</strong>
+              </div>
+            )}
+            {liveOutcome.txHashes.map((h) => (
+              <div key={h}>
+                Tx:{" "}
+                <a href={`https://bscscan.com/tx/${h}`} target="_blank" rel="noopener noreferrer" className="mono">
+                  {h} ↗
+                </a>
+              </div>
+            ))}
+          </div>
+        )}
+
         <div className="notice notice-pass" data-testid="mainnet-proof-completed-banner">
-          <strong>Live BSC Mainnet End-to-End Proof Completed (4/4 Hinkal Patterns · 6 Real Mainnet Txs):</strong>{" "}
+          <strong>Completed BSC Mainnet Proofs (6 Real Txs · 4 Payment Paths):</strong>{" "}
           <span className="stamp stamp-pass" style={{ marginInline: "0.35rem" }}>
             {LIVE_MAINNET_PROOF.status}
           </span>{" "}
-          Executed 6 real BSC Mainnet transactions via dual-armed CLI (<span className="mono">VEILROLL_ARMED=1</span> +{" "}
-          <span className="mono">generateProofRemotely: false</span>) covering 4-tx payroll ({LIVE_MAINNET_PROOF.period}) + 2-tx
-          Private Routing (<span className="mono">depositAndWithdraw</span>, $0.0452 net fee) and reconciled offline with{" "}
-          <strong>0 Hinkal API calls</strong>, <strong>0 wei delta</strong>, and{" "}
-          <strong>{LIVE_MAINNET_PROOF.rootCheckLeaves.toLocaleString()}-leaf on-chain Merkle root match</strong> at block{" "}
-          {LIVE_MAINNET_PROOF.rootCheckBlock.toLocaleString()}.{" "}
-          <span className="mono" style={{ fontSize: "0.78rem" }}>
-            {LIVE_MAINNET_PROOF.txs.map((t, i) => (
-              <span key={t.txHash}>
-                {i > 0 ? " · " : ""}
-                <a href={`https://bscscan.com/tx/${t.txHash}`} target="_blank" rel="noopener noreferrer">
-                  {t.txHash.slice(0, 10)}… ↗
-                </a>
-              </span>
-            ))}
-          </span>
+          <strong>(1) 2026-12-18 4-Tx Payroll</strong> (local Groth16 <span className="mono">generateProofRemotely: false</span>,{" "}
+          {LIVE_MAINNET_PROOF.rootCheckLeaves.toLocaleString()}-leaf root matched at block{" "}
+          {LIVE_MAINNET_PROOF.rootCheckBlock.toLocaleString()}, 0 wei delta) +{" "}
+          <strong>(2) 2026-12-24 2-Tx Private Routing</strong> (<span className="mono">DepositOnChainUtxos</span> + relayer
+          payout, {LIVE_PRIVATE_ROUTING_PROOF.totalNetFeeUsd} net fee, 0 wei delta, separate audit scope).
         </div>
       </section>
 
-      {/* Zero-Network In-Browser EIP-191 Payroll Manifest Signer (Strict CSP connect-src 'none' Intact) */}
+      {/* Zero-Network In-Browser EIP-191 Payroll Manifest Signer */}
       <section className="ledger-card" aria-labelledby="eip191-signer-heading" data-testid="eip191-manifest-signer">
         <div className="ledger-card-header">
           <div>
             <h3 id="eip191-signer-heading" className="ledger-card-title">
-              Zero-Network In-Browser EIP-191 Payroll Manifest Signer (<span className="mono">veilroll/v1/audit</span>)
+              Pre-Payment EIP-191 Payroll Manifest Signer (<span className="mono">veilroll/v1/audit</span>)
             </h3>
             <p className="ledger-card-subtitle">
-              Sign the pre-payment <span className="mono">AuditEnvelope</span> directly in the browser via{" "}
-              <span className="mono">window.ethereum</span> (<span className="mono">personal_sign</span> over local EIP-1193 IPC —
-              <strong>0 fetch/XHR/WebSocket calls</strong>, strict CSP <span className="mono">connect-src &apos;none&apos;</span>{" "}
-              100% intact) or test immediately with an offline ephemeral key.
+              Commit the payroll Merkle root before funding using local <span className="mono">window.ethereum</span> (
+              <span className="mono">personal_sign</span>) or an in-memory ephemeral demo key — works completely locally with 0
+              RPC calls.
             </p>
           </div>
           <span
@@ -160,7 +432,7 @@ export function PayrollPlanner() {
               ? signedManifest.mode === "eip1193"
                 ? "EIP-191 SIGNED (WALLET · 0 NETWORK)"
                 : "EIP-191 SIGNED (EPHEMERAL KEY · 0 NETWORK)"
-              : "READY TO SIGN OFFLINE"}
+              : "READY TO SIGN"}
           </span>
         </div>
 
@@ -172,7 +444,7 @@ export function PayrollPlanner() {
             data-testid="sign-manifest-wallet-btn"
             onClick={() => void handleSignManifest("eip1193")}
           >
-            Sign Manifest with Wallet (personal_sign · 0 Network)
+            Sign Manifest with Wallet (personal_sign)
           </button>
           <button
             type="button"
@@ -195,7 +467,7 @@ export function PayrollPlanner() {
           <span className="mono">
             {hasInjectedEthereum()
               ? "window.ethereum detected (local IPC personal_sign ready)"
-              : "no wallet extension detected (use Ephemeral Demo Key to verify full EIP-191 flow offline)"}
+              : "no wallet extension detected (use Ephemeral Demo Key to verify full EIP-191 flow)"}
           </span>
         </div>
 
@@ -226,23 +498,198 @@ export function PayrollPlanner() {
             </div>
             <div className="tri-row">
               <span className="tri-label">EIP-191 Signature (65 bytes)</span>
-              <span className="mono">{signedManifest.envelope.signature.slice(0, 34)}…{signedManifest.envelope.signature.slice(-16)}</span>
+              <span className="mono">
+                {signedManifest.envelope.signature.slice(0, 34)}…{signedManifest.envelope.signature.slice(-16)}
+              </span>
             </div>
           </div>
         )}
       </section>
 
-      {/* Data-Backed Shallow-Pool Privacy Firewall (No Fake 0-100 Score!) */}
+      {/* Anti-25 bps flatFee Fixed-Denomination Auto-Splitter & Randomized Delay Compiler (Closed-Loop parentLineId!) */}
+      <section className="ledger-card" aria-labelledby="splitter-heading">
+        <div className="ledger-card-header">
+          <div>
+            <h3 id="splitter-heading" className="ledger-card-title">
+              Fixed-Denomination Auto-Splitter &amp; Randomized Schedule Compiler (<span className="mono">parentLineId</span>)
+            </h3>
+            <p className="ledger-card-subtitle">
+              Decomposes arbitrary private salaries into standard denomination buckets (
+              <span className="mono">{plan.denominationSchedule.bucketsUsedLabels.join(" / ")} USDT</span>) across{" "}
+              <span className="mono">15m / 30m / 1h / 24h</span> randomized schedules and compiles executable child legs tagged
+              with <span className="mono">[parent:&lt;lineId&gt;]</span> for closed-loop EIP-191 signing and{" "}
+              <span className="mono">@veilroll/audit</span> reconciliation.
+            </p>
+          </div>
+          <span
+            className={`stamp ${settings.denominationSplitEnabled && plan.denominationSchedule.metrics.multiPayeeMixingAchieved ? "stamp-pass" : "stamp-warn"}`}
+            data-testid="splitter-inversion-badge"
+          >
+            1-TX SALARY INVERSION: {plan.denominationSchedule.metrics.singleTxExactSalaryExposedBeforePct}% →{" "}
+            {settings.denominationSplitEnabled
+              ? `${plan.denominationSchedule.metrics.singleTxExactSalaryExposedAfterPct}% (SPLIT READY)`
+              : `${plan.denominationSchedule.metrics.singleTxExactSalaryExposedBeforePct}% (SPLIT OFF)`}
+          </span>
+        </div>
+
+        <div className="control-bar" style={{ marginBlockEnd: "0.9rem" }} role="group" aria-label="Delay window selector">
+          <label style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", fontSize: "0.85rem", fontWeight: 600 }}>
+            <input
+              type="checkbox"
+              style={{ width: "auto" }}
+              data-testid="toggle-denomination-split"
+              checked={settings.denominationSplitEnabled}
+              onChange={(e) => update("denominationSplitEnabled", e.target.checked)}
+            />
+            Enable Fixed-Denomination Auto-Split
+          </label>
+          <span className="metric-label" style={{ marginInlineStart: "0.5rem" }}>
+            Schedule Window:
+          </span>
+          {DELAY_WINDOWS.map((w) => (
+            <button
+              key={w}
+              type="button"
+              className={settings.windowPreset === w ? "btn btn-active" : "btn btn-subtle"}
+              data-testid={`poisson-window-${w}`}
+              onClick={() => update("windowPreset", w)}
+            >
+              {w}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="btn btn-active"
+            data-testid="compile-split-manifest-btn"
+            disabled={plan.lines.length === 0}
+            onClick={handleCompileSplitManifest}
+          >
+            Compile Executable Split CSV (parentLineId)
+          </button>
+        </div>
+
+        {splitCompiledNote && (
+          <div className="notice notice-pass" style={{ marginBlockEnd: "0.85rem" }} data-testid="split-compiled-notice">
+            <strong>Closed-Loop Split Manifest Ready:</strong> {splitCompiledNote}
+          </div>
+        )}
+
+        <div className="metric-grid" style={{ marginBlockEnd: "1rem" }}>
+          <div className="metric-box">
+            <span className="metric-label">1-Tx Salary Inversion Risk</span>
+            <span
+              className="metric-value"
+              style={{
+                color:
+                  settings.denominationSplitEnabled && plan.denominationSchedule.metrics.singleTxExactSalaryExposedAfterPct === 0
+                    ? "var(--pass)"
+                    : "var(--fail)",
+              }}
+            >
+              {plan.denominationSchedule.metrics.singleTxExactSalaryExposedBeforePct}% →{" "}
+              {settings.denominationSplitEnabled
+                ? `${plan.denominationSchedule.metrics.singleTxExactSalaryExposedAfterPct}%`
+                : `${plan.denominationSchedule.metrics.singleTxExactSalaryExposedBeforePct}%`}
+            </span>
+            <span className="metric-note">
+              Single-tx only (multi-payee mixing:{" "}
+              {plan.denominationSchedule.metrics.multiPayeeMixingAchieved ? "ACTIVE ≥2 payees" : "NEEDS ≥2 payees + ≥1h"})
+            </span>
+          </div>
+          <div className="metric-box">
+            <span className="metric-label">Compiled Standard Legs</span>
+            <span className="metric-value">
+              {plan.denominationSchedule.originalLineCount} → {plan.denominationSchedule.compiledLegCount} legs
+            </span>
+            <span className="metric-note">
+              Bucket reuse ratio: {plan.denominationSchedule.metrics.bucketReuseRatio}× across{" "}
+              {plan.denominationSchedule.metrics.afterUniqueBucketSizes} bucket size(s)
+            </span>
+          </div>
+          <div className="metric-box">
+            <span className="metric-label">BSC Empirical Candidate Lift</span>
+            <span className="metric-value" style={{ color: "var(--pass)" }}>
+              {plan.denominationSchedule.metrics.empiricalBeforeMedianCandidates} →{" "}
+              {plan.denominationSchedule.metrics.empiricalAfterMedianCandidates} deposits (
+              {plan.denominationSchedule.metrics.timingCandidateGainMultiplier}×)
+            </span>
+            <span className="metric-note">
+              At {plan.denominationSchedule.windowPreset}: {plan.denominationSchedule.metrics.empiricalAfterPctLe3Candidates}%
+              spends ≤3 candidates
+            </span>
+          </div>
+          <div className="metric-box">
+            <span className="metric-label">Extra Gas Overhead (Trade-Off)</span>
+            <span className="metric-value">
+              +{formatTokenAmount(plan.denominationSchedule.metrics.extraFlatFeeOverheadWei)} USDT
+            </span>
+            <span className="metric-note">25 bps fee is invariant; only flat gas scales with legs</span>
+          </div>
+        </div>
+
+        <div tabIndex={0} role="region" aria-labelledby="poisson-schedule-caption" className="table-wrapper">
+          <table className="data-table">
+            <caption id="poisson-schedule-caption">
+              Compiled Shuffled Schedule ({plan.denominationSchedule.compiledLegCount} legs · Window{" "}
+              {plan.denominationSchedule.windowPreset} · Deterministic Preview Seed)
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Leg</th>
+                <th scope="col">Parent Line / Payee</th>
+                <th scope="col">Rail</th>
+                <th scope="col" className="align-right">
+                  Denomination Bucket
+                </th>
+                <th scope="col" className="align-right">
+                  Schedule Offset
+                </th>
+                <th scope="col" className="align-right">
+                  Public flatFee (Est.)
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {plan.denominationSchedule.legs.slice(0, 14).map((lg) => (
+                <tr key={lg.legId}>
+                  <th scope="row" className="mono">
+                    #{lg.legIndex} {lg.legId}
+                  </th>
+                  <td data-label="Parent Line">
+                    <span className="mono">{lg.parentLineId}</span> · {lg.sourcePayee}
+                  </td>
+                  <td data-label="Rail" className="mono">
+                    {lg.method}
+                  </td>
+                  <td data-label="Bucket" className="mono align-right">
+                    {lg.bucketLabel}
+                  </td>
+                  <td data-label="Schedule Offset" className="mono align-right">
+                    T+{lg.offsetMinutes}m (+{lg.interArrivalMinutes}m)
+                  </td>
+                  <td data-label="Public flatFee" className="mono align-right">
+                    {formatExactWeiDecimal(lg.estimatedPublicFlatFeeWei, 18).slice(0, 10)} USDT
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="notice notice-pass" style={{ marginBlockStart: "0.75rem", fontSize: "0.82rem" }}>
+          <strong>Surplus Hygiene:</strong> {plan.denominationSchedule.keepSurplusShieldedRecommendation}
+        </div>
+      </section>
+
+      {/* Data-Backed Shallow-Pool Privacy Firewall */}
       <section className="ledger-card" aria-labelledby="firewall-heading">
         <div className="ledger-card-header">
           <div>
             <h3 id="firewall-heading" className="ledger-card-title">
-              Data-Backed BSC Shallow-Pool Privacy Firewall (No Synthetic Scores)
+              Data-Backed BSC Privacy Firewall
             </h3>
             <p className="ledger-card-subtitle">
-              Evaluates concrete leakage surfaces against empirical BSC mainnet Hinkal pool data (400k-block study:{" "}
+              Evaluates concrete metadata surfaces against empirical BSC mainnet Hinkal pool data (400k-block study:{" "}
               {plan.firewall.empiricalBaseline.totalTxs} txs, {plan.firewall.empiricalBaseline.avgLeavesPerDay} avg leaves/day).
-              Intentionally reports concrete observers &amp; mitigations instead of a misleading 0–100 score.
             </p>
           </div>
           <div className="control-bar">
@@ -259,7 +706,7 @@ export function PayrollPlanner() {
             data-testid="firewall-audit-own-demo"
             onClick={loadOwnMainnetDemoForFirewall}
           >
-            Audit Our Own 2026-12-18 Mainnet Demo (Self-Red-Flag)
+            Audit Our Own 2026-12-18 Mainnet Demo (Self-Check)
           </button>
           <button
             type="button"
@@ -267,6 +714,7 @@ export function PayrollPlanner() {
             data-testid="load-non-round-salaries"
             onClick={() => {
               setDemoSelfAuditActive(false);
+              setSplitCompiledNote(null);
               setCsvText(NON_ROUND_PAYROLL_CSV);
               setSettings((prev) => ({
                 ...prev,
@@ -307,7 +755,7 @@ export function PayrollPlanner() {
         <div className="form-grid" style={{ marginBlockEnd: "1rem" }}>
           <div className="field">
             <label htmlFor="deposit-spend-delay">Deposit → First Spend Wait (min)</label>
-            <span className="field-hint">Empirical BSC 24h wait cuts ≤3 candidates from 100% → 18.8%</span>
+            <span className="field-hint">Empirical BSC 24h wait cuts ≤3 in-window candidates from 100% → 18.8%</span>
             <input
               id="deposit-spend-delay"
               type="number"
@@ -319,7 +767,7 @@ export function PayrollPlanner() {
           </div>
           <div className="field">
             <label htmlFor="spread-minutes">Public Withdrawal Spread (min · Advisory)</label>
-            <span className="field-hint">Planning parameter only (runner CLI does not sleep/schedule automatically)</span>
+            <span className="field-hint">Planning parameter for multi-leg staggered payouts</span>
             <input
               id="spread-minutes"
               type="number"
@@ -397,162 +845,6 @@ export function PayrollPlanner() {
               ))}
             </tbody>
           </table>
-        </div>
-      </section>
-
-      {/* Anti-25 bps flatFee Fixed-Denomination Auto-Splitter & Poisson Randomized Delay Compiler */}
-      <section className="ledger-card" aria-labelledby="splitter-heading">
-        <div className="ledger-card-header">
-          <div>
-            <h3 id="splitter-heading" className="ledger-card-title">
-              Anti-25 bps <span className="mono">flatFee</span> Denomination Splitter &amp; Poisson Randomized Scheduler
-            </h3>
-            <p className="ledger-card-subtitle">
-              Mitigates single-transaction BSC mainnet <span className="mono">flatFee</span> salary inversion (proven on{" "}
-              <span className="mono">L001</span>, <span className="mono">0xad37…ce3d</span>) by decomposing arbitrary private
-              salaries into standard denomination buckets (<span className="mono">{plan.denominationSchedule.bucketsUsedLabels.join(" / ")} USDT</span>)
-              shuffled across Hinkal&apos;s <span className="mono">15m / 30m / 1h / 24h</span> randomized delay presets (advisory plan; multi-payee mixing required against leg summation).
-            </p>
-          </div>
-          <span
-            className={`stamp ${settings.denominationSplitEnabled && plan.denominationSchedule.metrics.multiPayeeMixingAchieved ? "stamp-pass" : "stamp-warn"}`}
-            data-testid="splitter-inversion-badge"
-          >
-            1-TX SALARY INVERSION: {plan.denominationSchedule.metrics.singleTxExactSalaryExposedBeforePct}% →{" "}
-            {settings.denominationSplitEnabled
-              ? `${plan.denominationSchedule.metrics.singleTxExactSalaryExposedAfterPct}% (ADVISORY SPLIT)`
-              : `${plan.denominationSchedule.metrics.singleTxExactSalaryExposedBeforePct}% (SPLIT OFF)`}
-          </span>
-        </div>
-
-        <div className="control-bar" style={{ marginBlockEnd: "0.9rem" }} role="group" aria-label="Poisson delay window selector">
-          <label style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", fontSize: "0.85rem", fontWeight: 600 }}>
-            <input
-              type="checkbox"
-              style={{ width: "auto" }}
-              data-testid="toggle-denomination-split"
-              checked={settings.denominationSplitEnabled}
-              onChange={(e) => update("denominationSplitEnabled", e.target.checked)}
-            />
-            Enable Fixed-Denomination Auto-Split
-          </label>
-          <span className="metric-label" style={{ marginInlineStart: "0.5rem" }}>
-            Poisson Window:
-          </span>
-          {DELAY_WINDOWS.map((w) => (
-            <button
-              key={w}
-              type="button"
-              className={settings.windowPreset === w ? "btn btn-active" : "btn btn-subtle"}
-              data-testid={`poisson-window-${w}`}
-              onClick={() => update("windowPreset", w)}
-            >
-              {w}
-            </button>
-          ))}
-        </div>
-
-        <div className="metric-grid" style={{ marginBlockEnd: "1rem" }}>
-          <div className="metric-box">
-            <span className="metric-label">1-Tx Salary Inversion Risk</span>
-            <span
-              className="metric-value"
-              style={{
-                color:
-                  settings.denominationSplitEnabled && plan.denominationSchedule.metrics.singleTxExactSalaryExposedAfterPct === 0
-                    ? "var(--pass)"
-                    : "var(--fail)",
-              }}
-            >
-              {plan.denominationSchedule.metrics.singleTxExactSalaryExposedBeforePct}% →{" "}
-              {settings.denominationSplitEnabled
-                ? `${plan.denominationSchedule.metrics.singleTxExactSalaryExposedAfterPct}%`
-                : `${plan.denominationSchedule.metrics.singleTxExactSalaryExposedBeforePct}%`}
-            </span>
-            <span className="metric-note">
-              Single-tx only (multi-payee mixing:{" "}
-              {plan.denominationSchedule.metrics.multiPayeeMixingAchieved ? "ACTIVE ≥2 payees" : "NEEDS ≥2 payees + ≥1h"}; live CLI pays signed manifest)
-            </span>
-          </div>
-          <div className="metric-box">
-            <span className="metric-label">Compiled Standard Legs</span>
-            <span className="metric-value">
-              {plan.denominationSchedule.originalLineCount} → {plan.denominationSchedule.compiledLegCount} legs
-            </span>
-            <span className="metric-note">
-              Bucket reuse ratio: {plan.denominationSchedule.metrics.bucketReuseRatio}× across{" "}
-              {plan.denominationSchedule.metrics.afterUniqueBucketSizes} bucket size(s)
-            </span>
-          </div>
-          <div className="metric-box">
-            <span className="metric-label">BSC Empirical Candidate Lift</span>
-            <span className="metric-value" style={{ color: "var(--pass)" }}>
-              {plan.denominationSchedule.metrics.empiricalBeforeMedianCandidates} →{" "}
-              {plan.denominationSchedule.metrics.empiricalAfterMedianCandidates} deposits (
-              {plan.denominationSchedule.metrics.timingCandidateGainMultiplier}×)
-            </span>
-            <span className="metric-note">
-              At {plan.denominationSchedule.windowPreset}: {plan.denominationSchedule.metrics.empiricalAfterPctLe3Candidates}%
-              spends ≤3 candidates
-            </span>
-          </div>
-          <div className="metric-box">
-            <span className="metric-label">Extra Gas Overhead (Trade-Off)</span>
-            <span className="metric-value">
-              +{formatTokenAmount(plan.denominationSchedule.metrics.extraFlatFeeOverheadWei)} USDT
-            </span>
-            <span className="metric-note">25 bps fee is invariant; only flat gas scales with legs</span>
-          </div>
-        </div>
-
-        <div tabIndex={0} role="region" aria-labelledby="poisson-schedule-caption" className="table-wrapper">
-          <table className="data-table">
-            <caption id="poisson-schedule-caption">
-              Compiled Shuffled Poisson Schedule ({plan.denominationSchedule.compiledLegCount} legs · Window{" "}
-              {plan.denominationSchedule.windowPreset} · Deterministic Seed)
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Leg</th>
-                <th scope="col">Source Line</th>
-                <th scope="col">Rail</th>
-                <th scope="col" className="align-right">
-                  Denomination Bucket
-                </th>
-                <th scope="col" className="align-right">
-                  Poisson Offset
-                </th>
-                <th scope="col" className="align-right">
-                  Public flatFee (Est.)
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {plan.denominationSchedule.legs.slice(0, 14).map((lg) => (
-                <tr key={lg.legId}>
-                  <th scope="row" className="mono">
-                    #{lg.legIndex} {lg.legId}
-                  </th>
-                  <td data-label="Source Line">{lg.sourcePayee}</td>
-                  <td data-label="Rail" className="mono">
-                    {lg.method}
-                  </td>
-                  <td data-label="Bucket" className="mono align-right">
-                    {lg.bucketLabel}
-                  </td>
-                  <td data-label="Poisson Offset" className="mono align-right">
-                    T+{lg.offsetMinutes}m (+{lg.interArrivalMinutes}m)
-                  </td>
-                  <td data-label="Public flatFee" className="mono align-right">
-                    {formatExactWeiDecimal(lg.estimatedPublicFlatFeeWei, 18).slice(0, 10)} USDT
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="notice notice-pass" style={{ marginBlockStart: "0.75rem", fontSize: "0.82rem" }}>
-          <strong>Surplus Hygiene:</strong> {plan.denominationSchedule.keepSurplusShieldedRecommendation}
         </div>
       </section>
 
@@ -680,6 +972,7 @@ export function PayrollPlanner() {
             className="btn btn-subtle"
             onClick={() => {
               setDemoSelfAuditActive(false);
+              setSplitCompiledNote(null);
               setSettings(DEFAULT_PLANNER_SETTINGS);
               setCsvText(DEFAULT_PAYROLL_CSV);
             }}
@@ -694,13 +987,14 @@ export function PayrollPlanner() {
             <span className="metric-value">{formatTokenAmount(plan.totalLines)} USDT</span>
             <span className="metric-note">
               {plan.lines.filter((l) => l.method === "private").length} private /{" "}
-              {plan.lines.filter((l) => l.method === "public").length} public
+              {plan.lines.filter((l) => l.method === "public").length} public /{" "}
+              {plan.lines.filter((l) => l.method === "private_routing").length} routing
             </span>
           </div>
           <div className="metric-box">
             <span className="metric-label">Estimated Relayer Fees</span>
             <span className="metric-value">{formatTokenAmount(plan.estimatedFees)} USDT</span>
-            <span className="metric-note">0.0205 USDT flat + 25 bps per leg</span>
+            <span className="metric-note">~0.0205 USDT flat + 25 bps per leg</span>
           </div>
           <div className="metric-box">
             <span className="metric-label">Deposit Headroom</span>
@@ -743,9 +1037,9 @@ export function PayrollPlanner() {
               Write-Ahead Intent Journal &amp; No-Double-Pay Recovery Machine
             </h3>
             <p className="ledger-card-subtitle">
-              Every spend fsyncs an <span className="mono">intent</span> before broadcast. On crash restart, unresolved
-              intents either recover from BSC <span className="mono">Nullified</span> logs or halt in{" "}
-              <span className="mono">unknown</span> — never auto-resending.
+              Every spend fsyncs an <span className="mono">intent</span> before broadcast. For Private Routing, the runner polls{" "}
+              <span className="mono">checkScheduledStatus</span> and verifies the ERC-20 <span className="mono">Transfer</span>{" "}
+              receipt before marking paid — never auto-resending on crash.
             </p>
           </div>
           <span

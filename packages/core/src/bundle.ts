@@ -1,4 +1,5 @@
-import { isAddress } from "ethers";
+import { AbiCoder, getAddress, isAddress } from "ethers";
+import { poseidon4 } from "poseidon-lite";
 import { parsePrivateAddress, recomputeCommitmentPoseidon } from "./commitment.js";
 import {
   buildTree,
@@ -112,6 +113,15 @@ export interface BundleLineVerification {
     recomputedCommitment: string;
     stealthAddress: string;
     timeStamp: string;
+    matched: boolean;
+  };
+  /** Optional BN254 Poseidon4 check for DepositOnChainUtxos (Hinkal Private Routing) deposit commitments. */
+  onChainDepositCheck?: {
+    depositTxHash: string;
+    depositBlockNumber?: number;
+    receiptCommitment: string;
+    recomputedCommitment: string;
+    grossAmountWei: string;
     matched: boolean;
   };
 }
@@ -438,6 +448,43 @@ export function verifyAuditBundle(
   });
   let privateLineOpsCount = 0;
 
+  // Pre-decode any DepositOnChainUtxos on-chain UTXO commitments (Hinkal Private Routing) for Tier 1 Poseidon4 parity
+  const onChainCoder = AbiCoder.defaultAbiCoder();
+  const onChainDepositChecks: {
+    depositTxHash: string;
+    depositBlockNumber?: number;
+    token: string;
+    receiptCommitment: string;
+    recomputedCommitment: string;
+    grossAmountWei: string;
+    matched: boolean;
+  }[] = [];
+  for (const { parsed } of parsedList) {
+    if (!parsed.depositOnChainUtxos) continue;
+    for (const nc of parsed.newCommitments) {
+      if (!nc.encryptedOutput || nc.encryptedOutput === "0x") continue;
+      try {
+        const [tuple] = onChainCoder.decode(
+          ["tuple(uint256,address,tuple(uint256,uint256,uint256,uint256,uint256),uint256)", "bytes"],
+          nc.encryptedOutput,
+        ) as unknown as [[bigint, string, [bigint, bigint, bigint, bigint, bigint], bigint]];
+        const [amt, tok, stealthTuple, ts] = tuple;
+        const recomputed = poseidon4([amt, BigInt(tok), stealthTuple[4], ts]);
+        onChainDepositChecks.push({
+          depositTxHash: parsed.txHash,
+          depositBlockNumber: parsed.blockNumber,
+          token: getAddress(tok),
+          receiptCommitment: hex64(nc.commitment),
+          recomputedCommitment: hex64(recomputed),
+          grossAmountWei: amt.toString(),
+          matched: recomputed === nc.commitment,
+        });
+      } catch {
+        /* ignore non-onchain encrypted payloads */
+      }
+    }
+  }
+
   // Track which emitted commitment in each spend tx has already been matched
   const usedCommitmentKey = new Set<string>();
 
@@ -450,6 +497,13 @@ export function verifyAuditBundle(
       if (matches.length === 1) {
         const hit = matches[0]!;
         hit.used = true;
+        const depCheck =
+          line.method === "private_routing"
+            ? onChainDepositChecks.find((d) => sameAddr(d.token, line.token) && BigInt(d.grossAmountWei) >= line.amount)
+            : undefined;
+        if (depCheck && !depCheck.matched) {
+          t1Problems.push(`line ${line.seq} (${line.lineId}): DepositOnChainUtxos Poseidon4 commitment mismatch`);
+        }
         lineResults.push({
           seq: line.seq,
           lineId: line.lineId,
@@ -457,11 +511,23 @@ export function verifyAuditBundle(
           method: line.method,
           token: line.token,
           amount: line.amount,
-          verifiedInRawReceipt: true,
-          reasons: [],
+          verifiedInRawReceipt: depCheck ? depCheck.matched : true,
+          reasons: depCheck && !depCheck.matched ? ["ON_CHAIN_UTXO_POSEIDON_MISMATCH"] : [],
           txHash: hit.txHash,
           blockNumber: hit.blockNumber,
           logIndex: hit.logIndex,
+          ...(depCheck
+            ? {
+                onChainDepositCheck: {
+                  depositTxHash: depCheck.depositTxHash,
+                  depositBlockNumber: depCheck.depositBlockNumber,
+                  receiptCommitment: depCheck.receiptCommitment,
+                  recomputedCommitment: depCheck.recomputedCommitment,
+                  grossAmountWei: depCheck.grossAmountWei,
+                  matched: depCheck.matched,
+                },
+              }
+            : {}),
         });
       } else if (matches.length > 1) {
         const reason = `DUPLICATE_PAYMENT: ${matches.length} identical public Transfer logs matched ${line.lineId}`;

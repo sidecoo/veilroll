@@ -22,9 +22,15 @@ import { parseSafeJson, sha256Hex } from "./util.js";
 export const SIGSTORE_PUBLIC_REKOR_V1_LOG_ID =
   "c0d23d6ad406973f9559f3ba2d1ca01f84147d8ffc5b8445c224f98b9591801d";
 export const GITHUB_ACTIONS_OIDC_ISSUER = "https://token.actions.githubusercontent.com";
-/** Exact Hinkal enclave production workflow URI + ref (rejects arbitrary branches/PRs by default). */
+/** Exact Hinkal enclave production workflow URI + ref (updated 2026-12-29 to enclave-api-attestation.yml; rejects arbitrary branches/PRs). */
 export const DEFAULT_HINKAL_WORKFLOW_PREFIX =
+  "https://github.com/Hinkal-Protocol/Hinkal-Protocol/.github/workflows/enclave-api-attestation.yml@refs/heads/production-api-v1";
+export const LEGACY_HINKAL_WORKFLOW_PREFIX =
   "https://github.com/Hinkal-Protocol/Hinkal-Protocol/.github/workflows/enclaveApiGcp.yaml@refs/heads/production-api-v1";
+export const ALLOWED_HINKAL_PRODUCTION_WORKFLOWS: readonly string[] = [
+  DEFAULT_HINKAL_WORKFLOW_PREFIX,
+  LEGACY_HINKAL_WORKFLOW_PREFIX,
+];
 export const DEFAULT_HINKAL_SOURCE_REF = "refs/heads/production-api-v1";
 
 /** Pinned Sigstore Rekor v1 public key (secp256r1 / P-256; SHA-256(SPKI) === SIGSTORE_PUBLIC_REKOR_V1_LOG_ID). */
@@ -45,15 +51,13 @@ export const PINNED_FULCIO_INTERMEDIATE_P384_PUBKEY: [bigint, bigint] = [
 
 /**
  * Real official production snapshot captured from `Hinkal-Protocol/Hinkal-API-Enclave`
- * (`production/digest.txt` and `production/bundle.json`, deployed 2026-12-16T17:19:45Z / repo updated 2026-12-21).
+ * (`production/digest.txt` and `production/bundle.json`, deployed 2026-12-29T14:38:22Z / verified 2026-12-30).
  */
 export const OFFICIAL_HINKAL_ENCLAVE_SNAPSHOT = {
   sourceRepo: "https://github.com/Hinkal-Protocol/Hinkal-API-Enclave",
-  capturedDate: "2026-12-23",
-  digestTxt:
-    "sha256:d4ed869efecb61c83424cb0c62fdd1d6b1ea07eec76f2c1cabf13f8b7f5071dd\n5f83578d1651ca586882b5f3dd59c872ade8b185\n",
-  bundleJson:
-    '{"base64Signature":"MEUCIDxHAokwOl9DXQdP/36YX0vTn6khZ/aaBG/ecZM0+34qAiEApQVnobvOeHqRTNeR/Q06mhEpC83aJYBZPQLA5Xjvf9w=","cert":"LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUhvVENDQnlpZ0F3SUJBZ0lVWlNJTktoT0ljOS9ObXMxTWZHWmwzejEyOHp3d0NnWUlLb1pJemowRUF3TXcKTnpFVk1CTUdBMVVFQ2hNTWMybG5jM1J2Y21VdVpHVjJNUjR3SEFZRFZRUURFeFZ6YVdkemRHOXlaUzFwYm5SbApjbTFsWkdsaGRHVXdIaGNOTWpZeE1qRTJNVGN4T1RRMVdoY05Nall4TWpFMk1UY3lPVFExV2pBQU1Ga3dFd1lICktvWkl6ajBDQVFZSUtvWkl6ajBEQVFjRFFnQUVpZXV1NmZUV0s5N2I4QjNmTnM3RGJTdTEydjhpTjEwQm9sdkIKc04xYURLdnhWcExuSVRiQ0tVajdXYXh6Q0ZvMXNhcGhyRm12ZThFNThDTXY0NnJwVmFPQ0JrY3dnZ1pETUE0RwpBMVVkRHdFQi93UUVBd0lIZ0RBVEJnTlZIU1VFRERBS0JnZ3JCZ0VGQlFjREF6QWZCZ05WSFNNRUdEQVdnQlRmCjArblBWaVFSbHZtbzJPa29WYUxHTGhoa1B6Q0JnZ1lEVlIwUkFRSC9CSGd3ZG9aMGFIUjBjSE02THk5bmFYUm8KZFdJdVkyOXRMMGhwYm10aGJDMVFjbTkwYjJOdmJDOUlhVzVyWVd3dFVISnZkRzlqYjJ3dkxtZHBkR2gxWWk5MwpiM0pyWm14dmQzTXZaVzVqYkdGMlpVRndhVWRqY0M1NVlXMXNRSEpsWm5NdmFHVmhaSE12Y0hKdlpIVmpkR2x2CmJpMWhjR2t0ZGpFd09RWUtLd1lCQkFHRHZ6QUJBUVFyYUhSMGNITTZMeTkwYjJ0bGJpNWhZM1JwYjI1ekxtZHAKZEdoMVluVnpaWEpqYjI1MFpXNTBMbU52YlRBU0Jnb3JCZ0VFQVlPL01BRUNCQVJ3ZFhOb01EWUdDaXNHQVFRQgpnNzh3QVFNRUtEVm1PRE0xTnpoa01UWTFNV05oTlRnMk9EZ3lZalZtTTJSa05UbGpPRGN5WVdSbE9HSXhPRFV3CkpBWUtLd1lCQkFHRHZ6QUJCQVFXUkdWd2JHOTVJRVZ1WTJ4aGRtVXRRVkJKSUVkRFVEQXRCZ29yQmdFRUFZTy8KTUFFRkJCOUlhVzVyWVd3dFVISnZkRzlqYjJ3dlNHbHVhMkZzTFZCeWIzUnZZMjlzTUNvR0Npc0dBUVFCZzc4dwpBUVlFSEhKbFpuTXZhR1ZoWkhNdmNISnZaSFZqZEdsdmJpMWhjR2t0ZGpFd093WUtLd1lCQkFHRHZ6QUJDQVF0CkRDdG9kSFJ3Y3pvdkwzUnZhMlZ1TG1GamRHbHZibk11WjJsMGFIVmlkWE5sY21OdmJuUmxiblF1WTI5dE1JR0UKQmdvckJnRUVBWU8vTUFFSkJIWU1kR2gwZEhCek9pOHZaMmwwYUhWaUxtTnZiUzlJYVc1cllXd3RVSEp2ZEc5agpiMnd2U0dsdWEyRnNMVkJ5YjNSdlkyOXNMeTVuYVhSb2RXSXZkMjl5YTJac2IzZHpMMlZ1WTJ4aGRtVkJjR2xIClkzQXVlV0Z0YkVCeVpXWnpMMmhsWVdSekwzQnliMlIxWTNScGIyNHRZWEJwTFhZeE1EZ0dDaXNHQVFRQmc3OHcKQVFvRUtnd29OV1k0TXpVM09HUXhOalV4WTJFMU9EWTRPREppTldZelpHUTFPV000TnpKaFpHVTRZakU0TlRBZApCZ29yQmdFRUFZTy9NQUVMQkE4TURXZHBkR2gxWWkxb2IzTjBaV1F3UWdZS0t3WUJCQUdEdnpBQkRBUTBEREpvCmRIUndjem92TDJkcGRHaDFZaTVqYjIwdlNHbHVhMkZzTFZCeWIzUnZZMjlzTDBocGJtdGhiQzFRY205MGIyTnYKYkRBNEJnb3JCZ0VFQVlPL01BRU5CQ29NS0RWbU9ETTFOemhrTVRZMU1XTmhOVGcyT0RneVlqVm1NMlJrTlRsagpPRGN5WVdSbE9HSXhPRFV3TEFZS0t3WUJCQUdEdnpBQkRnUWVEQnh5WldaekwyaGxZV1J6TDNCeWIyUjFZM1JwCmIyNHRZWEJwTFhZeE1Ca0dDaXNHQVFRQmc3OHdBUThFQ3d3Sk5UY3hOVEEyTmpVeU1ESUdDaXNHQVFRQmc3OHcKQVJBRUpBd2lhSFIwY0hNNkx5OW5hWFJvZFdJdVkyOXRMMGhwYm10aGJDMVFjbTkwYjJOdmJEQVpCZ29yQmdFRQpBWU8vTUFFUkJBc01DVEV3TVRJd05qVTJOekNCaEFZS0t3WUJCQUdEdnpBQkVnUjJESFJvZEhSd2N6b3ZMMmRwCmRHaDFZaTVqYjIwdlNHbHVhMkZzTFZCeWIzUnZZMjlzTDBocGJtdGhiQzFRY205MGIyTnZiQzh1WjJsMGFIVmkKTDNkdmNtdG1iRzkzY3k5bGJtTnNZWFpsUVhCcFIyTndMbmxoYld4QWNtVm1jeTlvWldGa2N5OXdjbTlrZFdOMAphVzl1TFdGd2FTMTJNVEE0QmdvckJnRUVBWU8vTUFFVEJDb01LRFZtT0RNMU56aGtNVFkxTVdOaE5UZzJPRGd5CllqVm1NMlJrTlRsak9EY3lZV1JsT0dJeE9EVXdGQVlLS3dZQkJBR0R2ekFCRkFRR0RBUndkWE5vTUdZR0Npc0cKQVFRQmc3OHdBUlVFV0F4V2FIUjBjSE02THk5bmFYUm9kV0l1WTI5dEwwaHBibXRoYkMxUWNtOTBiMk52YkM5SQphVzVyWVd3dFVISnZkRzlqYjJ3dllXTjBhVzl1Y3k5eWRXNXpMelE1T0RVMU9UYzROVFF6TDJGMGRHVnRjSFJ6Ckx6RXdGd1lLS3dZQkJBR0R2ekFCRmdRSkRBZHdjbWwyWVhSbE1GVUdDaXNHQVFRQmc3OHdBUmdFUnd4RmNtVncKYnpwSWFXNXJZV3d0VUhKdmRHOWpiMnd2U0dsdWEyRnNMVkJ5YjNSdlkyOXNPbkpsWmpweVpXWnpMMmhsWVdSegpMM0J5YjJSMVkzUnBiMjR0WVhCcExYWXhNSUdMQmdvckJnRUVBZFo1QWdRQ0JIMEVld0I1QUhjQTNUMHdhc2JICkVUSmpHUjRjbVdjM0FxSktYcmplUEszL2g0cHlnQzhwN280QUFBR2lmOTRDZmdBQUJBTUFTREJHQWlFQXE5TW4KUkkyMktyd3lxM1IrTkk3TmpuUExmRWNBaWpXYkMraVlGVWlJdmk0Q0lRQ1JIYVM5R1VjMUQ1K1B5dkZUVWFReApCdVRDTzdKcWZoQXNZdHEwSDFISndEQUtCZ2dxaGtqT1BRUURBd05uQURCa0FqQVZEMi91VEFFbzVrWTdzQTl1ClhCSFE2TFB1TVdsNWlPcENwTWQyUWlQTmZ1OURHLzRsb3dHRE9yWkRlN2xoYyswQ01BNlBydHl2aWRqb0t2SGEKRG45dlNsczgyR2VtUkdYN3l5aW9haXFISFdUSVFGM1RtODRQUmtTZ1I0MVZaSGc1dUE9PQotLS0tLUVORCBDRVJUSUZJQ0FURS0tLS0tCg==","rekorBundle":{"SignedEntryTimestamp":"MEUCIQDg9JQ5rk72tGYSwe9UTZz67bxmykO4w3ZnqigI+j339wIgTH3+pOsW/gumVWNutGSicFcyOKQTUg0Jo7akNeCjoBw=","Payload":{"body":"eyJhcGlWZXJzaW9uIjoiMC4wLjEiLCJraW5kIjoiaGFzaGVkcmVrb3JkIiwic3BlYyI6eyJkYXRhIjp7Imhhc2giOnsiYWxnb3JpdGhtIjoic2hhMjU2IiwidmFsdWUiOiI0MjQxMzRkNTc4YjZlMzkxMjM0NWE1ODBmM2E2OGQwYmI4OGFiYTRhYTFkNDZhMTllMDUzYTU5M2MzNjY4MDFiIn19LCJzaWduYXR1cmUiOnsiY29udGVudCI6Ik1FVUNJRHhIQW9rd09sOURYUWRQLzM2WVgwdlRuNmtoWi9hYUJHL2VjWk0wKzM0cUFpRUFwUVZub2J2T2VIcVJUTmVSL1EwNm1oRXBDODNhSllCWlBRTEE1WGp2Zjl3PSIsInB1YmxpY0tleSI6eyJjb250ZW50IjoiTFMwdExTMUNSVWRKVGlCRFJWSlVTVVpKUTBGVVJTMHRMUzB0Q2sxSlNVaHZWRU5EUW5scFowRjNTVUpCWjBsVldsTkpUa3RvVDBsak9TOU9iWE14VFdaSFdtd3plakV5T0hwM2QwTm5XVWxMYjFwSmVtb3dSVUYzVFhjS1RucEZWazFDVFVkQk1WVkZRMmhOVFdNeWJHNWpNMUoyWTIxVmRWcEhWakpOVWpSM1NFRlpSRlpSVVVSRmVGWjZZVmRrZW1SSE9YbGFVekZ3WW01U2JBcGpiVEZzV2tkc2FHUkhWWGRJYUdOT1RXcFplRTFxUlRKTlZHTjRUMVJSTVZkb1kwNU5hbGw0VFdwRk1rMVVZM2xQVkZFeFYycEJRVTFHYTNkRmQxbElDa3R2V2tsNmFqQkRRVkZaU1V0dldrbDZhakJFUVZGalJGRm5RVVZwWlhWMU5tWlVWMHM1TjJJNFFqTm1Ubk0zUkdKVGRURXlkamhwVGpFd1FtOXNka0lLYzA0eFlVUkxkbmhXY0V4dVNWUmlRMHRWYWpkWFlYaDZRMFp2TVhOaGNHaHlSbTEyWlRoRk5UaERUWFkwTm5Kd1ZtRlBRMEpyWTNkbloxcEVUVUUwUndwQk1WVmtSSGRGUWk5M1VVVkJkMGxJWjBSQlZFSm5UbFpJVTFWRlJFUkJTMEpuWjNKQ1owVkdRbEZqUkVGNlFXWkNaMDVXU0ZOTlJVZEVRVmRuUWxSbUNqQXJibEJXYVZGU2JIWnRiekpQYTI5V1lVeEhUR2hvYTFCNlEwSm5aMWxFVmxJd1VrRlJTQzlDU0dkM1pHOWFNR0ZJVWpCalNFMDJUSGs1Ym1GWVVtOEtaRmRKZFZreU9YUk1NR2h3WW0xMGFHSkRNVkZqYlRrd1lqSk9kbUpET1VsaFZ6VnlXVmQzZEZWSVNuWmtSemxxWWpKM2RreHRaSEJrUjJneFdXazVNd3BpTTBweVdtMTRkbVF6VFhaYVZ6VnFZa2RHTWxwVlJuZGhWV1JxWTBNMU5WbFhNWE5SU0Vwc1dtNU5kbUZIVm1oYVNFMTJZMGhLZGxwSVZtcGtSMngyQ21KcE1XaGpSMnQwWkdwRmQwOVJXVXRMZDFsQ1FrRkhSSFo2UVVKQlVWRnlZVWhTTUdOSVRUWk1lVGt3WWpKMGJHSnBOV2haTTFKd1lqSTFla3h0WkhBS1pFZG9NVmx1Vm5wYVdFcHFZakkxTUZwWE5UQk1iVTUyWWxSQlUwSm5iM0pDWjBWRlFWbFBMMDFCUlVOQ1FWSjNaRmhPYjAxRVdVZERhWE5IUVZGUlFncG5OemgzUVZGTlJVdEVWbTFQUkUweFRucG9hMDFVV1RGTlYwNW9UbFJuTWs5RVozbFphbFp0VFRKU2EwNVViR3BQUkdONVdWZFNiRTlIU1hoUFJGVjNDa3BCV1V0TGQxbENRa0ZIUkhaNlFVSkNRVkZYVWtkV2QySkhPVFZKUlZaMVdUSjRhR1J0VlhSUlZrSktTVVZrUkZWRVFYUkNaMjl5UW1kRlJVRlpUeThLVFVGRlJrSkNPVWxoVnpWeVdWZDNkRlZJU25aa1J6bHFZakozZGxOSGJIVmhNa1p6VEZaQ2VXSXpVblpaTWpselRVTnZSME5wYzBkQlVWRkNaemM0ZHdwQlVWbEZTRWhLYkZwdVRYWmhSMVpvV2toTmRtTklTblphU0ZacVpFZHNkbUpwTVdoalIydDBaR3BGZDA5M1dVdExkMWxDUWtGSFJIWjZRVUpEUVZGMENrUkRkRzlrU0ZKM1kzcHZka3d6VW5aaE1sWjFURzFHYW1SSGJIWmliazExV2pKc01HRklWbWxrV0U1c1kyMU9kbUp1VW14aWJsRjFXVEk1ZEUxSlIwVUtRbWR2Y2tKblJVVkJXVTh2VFVGRlNrSklXVTFrUjJnd1pFaENlazlwT0haYU1td3dZVWhXYVV4dFRuWmlVemxKWVZjMWNsbFhkM1JWU0VwMlpFYzVhZ3BpTW5kMlUwZHNkV0V5Um5OTVZrSjVZak5TZGxreU9YTk1lVFZ1WVZoU2IyUlhTWFprTWpsNVlUSmFjMkl6WkhwTU1sWjFXVEo0YUdSdFZrSmpSMnhJQ2xrelFYVmxWMFowWWtWQ2VWcFhXbnBNTW1oc1dWZFNla3d6UW5saU1sSXhXVE5TY0dJeU5IUlpXRUp3VEZoWmVFMUVaMGREYVhOSFFWRlJRbWMzT0hjS1FWRnZSVXRuZDI5T1YxazBUWHBWTTA5SFVYaE9hbFY0V1RKRk1VOUVXVFJQUkVwcFRsZFplbHBIVVRGUFYwMDBUbnBLYUZwSFZUUlpha1UwVGxSQlpBcENaMjl5UW1kRlJVRlpUeTlOUVVWTVFrRTRUVVJYWkhCa1IyZ3hXV2t4YjJJelRqQmFWMUYzVVdkWlMwdDNXVUpDUVVkRWRucEJRa1JCVVRCRVJFcHZDbVJJVW5kamVtOTJUREprY0dSSGFERlphVFZxWWpJd2RsTkhiSFZoTWtaelRGWkNlV0l6VW5aWk1qbHpUREJvY0dKdGRHaGlRekZSWTIwNU1HSXlUbllLWWtSQk5FSm5iM0pDWjBWRlFWbFBMMDFCUlU1Q1EyOU5TMFJXYlU5RVRURk9lbWhyVFZSWk1VMVhUbWhPVkdjeVQwUm5lVmxxVm0xTk1sSnJUbFJzYWdwUFJHTjVXVmRTYkU5SFNYaFBSRlYzVEVGWlMwdDNXVUpDUVVkRWRucEJRa1JuVVdWRVFuaDVXbGRhZWt3eWFHeFpWMUo2VEROQ2VXSXlVakZaTTFKd0NtSXlOSFJaV0VKd1RGaFplRTFDYTBkRGFYTkhRVkZSUW1jM09IZEJVVGhGUTNkM1NrNVVZM2hPVkVFeVRtcFZlVTFFU1VkRGFYTkhRVkZSUW1jM09IY0tRVkpCUlVwQmQybGhTRkl3WTBoTk5reDVPVzVoV0ZKdlpGZEpkVmt5T1hSTU1HaHdZbTEwYUdKRE1WRmpiVGt3WWpKT2RtSkVRVnBDWjI5eVFtZEZSUXBCV1U4dlRVRkZVa0pCYzAxRFZFVjNUVlJKZDA1cVZUSk9la05DYUVGWlMwdDNXVUpDUVVkRWRucEJRa1ZuVWpKRVNGSnZaRWhTZDJONmIzWk1NbVJ3Q21SSGFERlphVFZxWWpJd2RsTkhiSFZoTWtaelRGWkNlV0l6VW5aWk1qbHpUREJvY0dKdGRHaGlRekZSWTIwNU1HSXlUblppUXpoMVdqSnNNR0ZJVm1rS1RETmtkbU50ZEcxaVJ6a3pZM2s1YkdKdFRuTlpXRnBzVVZoQ2NGSXlUbmRNYm14b1lsZDRRV050Vm0xamVUbHZXbGRHYTJONU9YZGpiVGxyWkZkT01BcGhWemwxVEZkR2QyRlRNVEpOVkVFMFFtZHZja0puUlVWQldVOHZUVUZGVkVKRGIwMUxSRlp0VDBSTk1VNTZhR3ROVkZreFRWZE9hRTVVWnpKUFJHZDVDbGxxVm0xTk1sSnJUbFJzYWs5RVkzbFpWMUpzVDBkSmVFOUVWWGRHUVZsTFMzZFpRa0pCUjBSMmVrRkNSa0ZSUjBSQlVuZGtXRTV2VFVkWlIwTnBjMGNLUVZGUlFtYzNPSGRCVWxWRlYwRjRWMkZJVWpCalNFMDJUSGs1Ym1GWVVtOWtWMGwxV1RJNWRFd3dhSEJpYlhSb1lrTXhVV050T1RCaU1rNTJZa001U1FwaFZ6VnlXVmQzZEZWSVNuWmtSemxxWWpKM2RsbFhUakJoVnpsMVkzazVlV1JYTlhwTWVsRTFUMFJWTVU5VVl6Uk9WRkY2VERKR01HUkhWblJqU0ZKNkNreDZSWGRHZDFsTFMzZFpRa0pCUjBSMmVrRkNSbWRSU2tSQlpIZGpiV3d5V1ZoU2JFMUdWVWREYVhOSFFWRlJRbWMzT0hkQlVtZEZVbmQ0Um1OdFZuY0tZbnB3U1dGWE5YSlpWM2QwVlVoS2RtUkhPV3BpTW5kMlUwZHNkV0V5Um5OTVZrSjVZak5TZGxreU9YTlBia3BzV21wd2VWcFhXbnBNTW1oc1dWZFNlZ3BNTTBKNVlqSlNNVmt6VW5CaU1qUjBXVmhDY0V4WVdYaE5TVWRNUW1kdmNrSm5SVVZCWkZvMVFXZFJRMEpJTUVWbGQwSTFRVWhqUVROVU1IZGhjMkpJQ2tWVVNtcEhValJqYlZkak0wRnhTa3RZY21wbFVFc3pMMmcwY0hsblF6aHdOMjgwUVVGQlIybG1PVFJEWm1kQlFVSkJUVUZUUkVKSFFXbEZRWEU1VFc0S1Vra3lNa3R5ZDNseE0xSXJUa2szVG1wdVVFeG1SV05CYVdwWFlrTXJhVmxHVldsSmRtazBRMGxSUTFKSVlWTTVSMVZqTVVRMUsxQjVka1pVVldGUmVBcENkVlJEVHpkS2NXWm9RWE5aZEhFd1NERklTbmRFUVV0Q1oyZHhhR3RxVDFCUlVVUkJkMDV1UVVSQ2EwRnFRVlpFTWk5MVZFRkZielZyV1RkelFUbDFDbGhDU0ZFMlRGQjFUVmRzTldsUGNFTndUV1F5VVdsUVRtWjFPVVJITHpSc2IzZEhSRTl5V2tSbE4yeG9ZeXN3UTAxQk5sQnlkSGwyYVdScWIwdDJTR0VLUkc0NWRsTnNjemd5UjJWdFVrZFlOM2w1YVc5aGFYRklTRmRVU1ZGR00xUnRPRFJRVW10VFoxSTBNVlphU0djMWRVRTlQUW90TFMwdExVVk9SQ0JEUlZKVVNVWkpRMEZVUlMwdExTMHRDZz09In19fX0=","integratedTime":1797441585,"logIndex":4439421211,"logID":"c0d23d6ad406973f9559f3ba2d1ca01f84147d8ffc5b8445c224f98b9591801d"}}}',
+  capturedDate: "2026-12-30",
+  digestTxt: "sha256:a0d915f290b654c8de4ff5fe2b59db36082934254af68882464f8cb0143dd751\n9d83069b6f6ac86e405d2b9530dda2eb9ebf457d\n",
+  bundleJson: "{\"base64Signature\":\"MEYCIQCwvUEc0mGM6OG7bF0yJ/Pd7umovxOp8Tpa2oKpQ96Y/gIhAN7shEpBA3+j5F9rZOcC+K6Eo+RjN+hxCjqtzv8766AC\",\"cert\":\"LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUhzakNDQnptZ0F3SUJBZ0lVU3BlSUJuUE5mVmgrdGdaWjNlNjJsR3Fub2Znd0NnWUlLb1pJemowRUF3TXcKTnpFVk1CTUdBMVVFQ2hNTWMybG5jM1J2Y21VdVpHVjJNUjR3SEFZRFZRUURFeFZ6YVdkemRHOXlaUzFwYm5SbApjbTFsWkdsaGRHVXdIaGNOTWpZeE1qSTVNVFF6T0RJeFdoY05Nall4TWpJNU1UUTBPREl4V2pBQU1Ga3dFd1lICktvWkl6ajBDQVFZSUtvWkl6ajBEQVFjRFFnQUVLSm1GV1E3YzFUOW9pUXMyNlkzOVZPR0FNZHZZKzNCSE9Bc3kKTXI1NkE3eFcxTWJFZ21jeE1qSWVGSnR1RVBCaUFwTzVsckZpMmFoY0h0SlRpUlBsMDZPQ0JsZ3dnZ1pVTUE0RwpBMVVkRHdFQi93UUVBd0lIZ0RBVEJnTlZIU1VFRERBS0JnZ3JCZ0VGQlFjREF6QWZCZ05WSFNNRUdEQVdnQlRmCjArblBWaVFSbHZtbzJPa29WYUxHTGhoa1B6Q0JqQVlEVlIwUkFRSC9CSUdCTUgrR2ZXaDBkSEJ6T2k4dloybDAKYUhWaUxtTnZiUzlJYVc1cllXd3RVSEp2ZEc5amIyd3ZTR2x1YTJGc0xWQnliM1J2WTI5c0x5NW5hWFJvZFdJdgpkMjl5YTJac2IzZHpMMlZ1WTJ4aGRtVXRZWEJwTFdGMGRHVnpkR0YwYVc5dUxubHRiRUJ5WldaekwyaGxZV1J6CkwzQnliMlIxWTNScGIyNHRZWEJwTFhZeE1Ea0dDaXNHQVFRQmc3OHdBUUVFSzJoMGRIQnpPaTh2ZEc5clpXNHUKWVdOMGFXOXVjeTVuYVhSb2RXSjFjMlZ5WTI5dWRHVnVkQzVqYjIwd0VnWUtLd1lCQkFHRHZ6QUJBZ1FFY0hWegphREEyQmdvckJnRUVBWU8vTUFFREJDZzVaRGd6TURZNVlqWm1ObUZqT0RabE5EQTFaREppT1RVek1HUmtZVEpsCllqbGxZbVkwTlRka01DUUdDaXNHQVFRQmc3OHdBUVFFRmtSbGNHeHZlU0JGYm1Oc1lYWmxMVUZRU1NCSFExQXcKTFFZS0t3WUJCQUdEdnpBQkJRUWZTR2x1YTJGc0xWQnliM1J2WTI5c0wwaHBibXRoYkMxUWNtOTBiMk52YkRBcQpCZ29yQmdFRUFZTy9NQUVHQkJ4eVpXWnpMMmhsWVdSekwzQnliMlIxWTNScGIyNHRZWEJwTFhZeE1Ec0dDaXNHCkFRUUJnNzh3QVFnRUxRd3JhSFIwY0hNNkx5OTBiMnRsYmk1aFkzUnBiMjV6TG1kcGRHaDFZblZ6WlhKamIyNTAKWlc1MExtTnZiVENCalFZS0t3WUJCQUdEdnpBQkNRUi9ESDFvZEhSd2N6b3ZMMmRwZEdoMVlpNWpiMjB2U0dsdQphMkZzTFZCeWIzUnZZMjlzTDBocGJtdGhiQzFRY205MGIyTnZiQzh1WjJsMGFIVmlMM2R2Y210bWJHOTNjeTlsCmJtTnNZWFpsTFdGd2FTMWhkSFJsYzNSaGRHbHZiaTU1Yld4QWNtVm1jeTlvWldGa2N5OXdjbTlrZFdOMGFXOXUKTFdGd2FTMTJNVEE0QmdvckJnRUVBWU8vTUFFS0JDb01LRGxrT0RNd05qbGlObVkyWVdNNE5tVTBNRFZrTW1JNQpOVE13WkdSaE1tVmlPV1ZpWmpRMU4yUXdIUVlLS3dZQkJBR0R2ekFCQ3dRUERBMW5hWFJvZFdJdGFHOXpkR1ZrCk1FSUdDaXNHQVFRQmc3OHdBUXdFTkF3eWFIUjBjSE02THk5bmFYUm9kV0l1WTI5dEwwaHBibXRoYkMxUWNtOTAKYjJOdmJDOUlhVzVyWVd3dFVISnZkRzlqYjJ3d09BWUtLd1lCQkFHRHZ6QUJEUVFxRENnNVpEZ3pNRFk1WWpabQpObUZqT0RabE5EQTFaREppT1RVek1HUmtZVEpsWWpsbFltWTBOVGRrTUN3R0Npc0dBUVFCZzc4d0FRNEVIZ3djCmNtVm1jeTlvWldGa2N5OXdjbTlrZFdOMGFXOXVMV0Z3YVMxMk1UQVpCZ29yQmdFRUFZTy9NQUVQQkFzTUNUVTMKTVRVd05qWTFNakF5QmdvckJnRUVBWU8vTUFFUUJDUU1JbWgwZEhCek9pOHZaMmwwYUhWaUxtTnZiUzlJYVc1cgpZV3d0VUhKdmRHOWpiMnd3R1FZS0t3WUJCQUdEdnpBQkVRUUxEQWt4TURFeU1EWTFOamN3Z1lRR0Npc0dBUVFCCmc3OHdBUklFZGd4MGFIUjBjSE02THk5bmFYUm9kV0l1WTI5dEwwaHBibXRoYkMxUWNtOTBiMk52YkM5SWFXNXIKWVd3dFVISnZkRzlqYjJ3dkxtZHBkR2gxWWk5M2IzSnJabXh2ZDNNdlpXNWpiR0YyWlVGd2FVZGpjQzU1WVcxcwpRSEpsWm5NdmFHVmhaSE12Y0hKdlpIVmpkR2x2YmkxaGNHa3RkakV3T0FZS0t3WUJCQUdEdnpBQkV3UXFEQ2c1ClpEZ3pNRFk1WWpabU5tRmpPRFpsTkRBMVpESmlPVFV6TUdSa1lUSmxZamxsWW1ZME5UZGtNQlFHQ2lzR0FRUUIKZzc4d0FSUUVCZ3dFY0hWemFEQm1CZ29yQmdFRUFZTy9NQUVWQkZnTVZtaDBkSEJ6T2k4dloybDBhSFZpTG1OdgpiUzlJYVc1cllXd3RVSEp2ZEc5amIyd3ZTR2x1YTJGc0xWQnliM1J2WTI5c0wyRmpkR2x2Ym5NdmNuVnVjeTgxCk1qVTBNVGN6TXpBM05pOWhkSFJsYlhCMGN5OHhNQmNHQ2lzR0FRUUJnNzh3QVJZRUNRd0hjSEpwZG1GMFpUQlYKQmdvckJnRUVBWU8vTUFFWUJFY01SWEpsY0c4NlNHbHVhMkZzTFZCeWIzUnZZMjlzTDBocGJtdGhiQzFRY205MApiMk52YkRweVpXWTZjbVZtY3k5b1pXRmtjeTl3Y205a2RXTjBhVzl1TFdGd2FTMTJNVENCaVFZS0t3WUJCQUhXCmVRSUVBZ1I3QkhrQWR3QjFBTjA5TUdyR3h4RXlZeGtlSEpsbk53S2lTbDY0M2p5dC80ZUtjb0F2S2U2T0FBQUIKb3NJODZwZ0FBQVFEQUVZd1JBSWdiUTVoQW5zYjE1OEs4QWI4ME1vYjVDUW9uUWZHeW12YmRsK2JsZ2JyT2xjQwpJQkhjY3MwalZOVFdZWjJMR1YvNDNueHA2Rjg1bkNTN3llL0FaS0FDV3lTVk1Bb0dDQ3FHU000OUJBTURBMmNBCk1HUUNNSEZCOExVN21yN0NOaHIySzEvSUlRZTA3K29JMW9ndkV2WWh1ZlU2NXM0TytreHNpMFYrMXc4a292Y2gKTW9nUll3SXdNRlhwempRZVF0by8zQ0FLOWpESGxMMHZ5ZmZsVnhKUzllVFY3WFB3V25Xd2h5cU16RHpVdmFNWgpqc0Q2VFZQZgotLS0tLUVORCBDRVJUSUZJQ0FURS0tLS0tCg==\",\"rekorBundle\":{\"SignedEntryTimestamp\":\"MEUCIC9BHd9vZ0OqcSweFp2Kw04ZB2ArmB3N7mr5Ve92TbAJAiEAkOtsORlySeX3CCBJdu0yTUc/l9xcjzmBhwO2X58U41Y=\",\"Payload\":{\"body\":\"eyJhcGlWZXJzaW9uIjoiMC4wLjEiLCJraW5kIjoiaGFzaGVkcmVrb3JkIiwic3BlYyI6eyJkYXRhIjp7Imhhc2giOnsiYWxnb3JpdGhtIjoic2hhMjU2IiwidmFsdWUiOiJhNDI5ZmJlMTlhYWEyZWMwNTg4MWQxNzc3OWIyMjFhZjFmZGY3NzM5NGI0OGJlNjFiNmZkMTdhM2M5Y2NhYjQ3In19LCJzaWduYXR1cmUiOnsiY29udGVudCI6Ik1FWUNJUUN3dlVFYzBtR002T0c3YkYweUovUGQ3dW1vdnhPcDhUcGEyb0twUTk2WS9nSWhBTjdzaEVwQkEzK2o1RjlyWk9jQytLNkVvK1JqTitoeENqcXR6djg3NjZBQyIsInB1YmxpY0tleSI6eyJjb250ZW50IjoiTFMwdExTMUNSVWRKVGlCRFJWSlVTVVpKUTBGVVJTMHRMUzB0Q2sxSlNVaHpha05EUW5wdFowRjNTVUpCWjBsVlUzQmxTVUp1VUU1bVZtZ3JkR2RhV2pObE5qSnNSM0Z1YjJabmQwTm5XVWxMYjFwSmVtb3dSVUYzVFhjS1RucEZWazFDVFVkQk1WVkZRMmhOVFdNeWJHNWpNMUoyWTIxVmRWcEhWakpOVWpSM1NFRlpSRlpSVVVSRmVGWjZZVmRrZW1SSE9YbGFVekZ3WW01U2JBcGpiVEZzV2tkc2FHUkhWWGRJYUdOT1RXcFplRTFxU1RWTlZGRjZUMFJKZUZkb1kwNU5hbGw0VFdwSk5VMVVVVEJQUkVsNFYycEJRVTFHYTNkRmQxbElDa3R2V2tsNmFqQkRRVkZaU1V0dldrbDZhakJFUVZGalJGRm5RVVZMU20xR1YxRTNZekZVT1c5cFVYTXlObGt6T1ZaUFIwRk5aSFpaS3pOQ1NFOUJjM2tLVFhJMU5rRTNlRmN4VFdKRloyMWplRTFxU1dWR1NuUjFSVkJDYVVGd1R6VnNja1pwTW1Gb1kwaDBTbFJwVWxCc01EWlBRMEpzWjNkbloxcFZUVUUwUndwQk1WVmtSSGRGUWk5M1VVVkJkMGxJWjBSQlZFSm5UbFpJVTFWRlJFUkJTMEpuWjNKQ1owVkdRbEZqUkVGNlFXWkNaMDVXU0ZOTlJVZEVRVmRuUWxSbUNqQXJibEJXYVZGU2JIWnRiekpQYTI5V1lVeEhUR2hvYTFCNlEwSnFRVmxFVmxJd1VrRlJTQzlDU1VkQ1RVZ3JSMlpYYURCa1NFSjZUMms0ZGxveWJEQUtZVWhXYVV4dFRuWmlVemxKWVZjMWNsbFhkM1JWU0VwMlpFYzVhbUl5ZDNaVFIyeDFZVEpHYzB4V1FubGlNMUoyV1RJNWMweDVOVzVoV0ZKdlpGZEpkZ3BrTWpsNVlUSmFjMkl6WkhwTU1sWjFXVEo0YUdSdFZYUlpXRUp3VEZkR01HUkhWbnBrUjBZd1lWYzVkVXh1YkhSaVJVSjVXbGRhZWt3eWFHeFpWMUo2Q2t3elFubGlNbEl4V1ROU2NHSXlOSFJaV0VKd1RGaFplRTFFYTBkRGFYTkhRVkZSUW1jM09IZEJVVVZGU3pKb01HUklRbnBQYVRoMlpFYzVjbHBYTkhVS1dWZE9NR0ZYT1hWamVUVnVZVmhTYjJSWFNqRmpNbFo1V1RJNWRXUkhWblZrUXpWcVlqSXdkMFZuV1V0TGQxbENRa0ZIUkhaNlFVSkJaMUZGWTBoV2VncGhSRUV5UW1kdmNrSm5SVVZCV1U4dlRVRkZSRUpEWnpWYVJHZDZUVVJaTlZscVdtMU9iVVpxVDBSYWJFNUVRVEZhUkVwcFQxUlZlazFIVW10WlZFcHNDbGxxYkd4WmJWa3dUbFJrYTAxRFVVZERhWE5IUVZGUlFtYzNPSGRCVVZGRlJtdFNiR05IZUhabFUwSkdZbTFPYzFsWVdteE1WVVpSVTFOQ1NGRXhRWGNLVEZGWlMwdDNXVUpDUVVkRWRucEJRa0pSVVdaVFIyeDFZVEpHYzB4V1FubGlNMUoyV1RJNWMwd3dhSEJpYlhSb1lrTXhVV050T1RCaU1rNTJZa1JCY1FwQ1oyOXlRbWRGUlVGWlR5OU5RVVZIUWtKNGVWcFhXbnBNTW1oc1dWZFNla3d6UW5saU1sSXhXVE5TY0dJeU5IUlpXRUp3VEZoWmVFMUVjMGREYVhOSENrRlJVVUpuTnpoM1FWRm5SVXhSZDNKaFNGSXdZMGhOTmt4NU9UQmlNblJzWW1rMWFGa3pVbkJpTWpWNlRHMWtjR1JIYURGWmJsWjZXbGhLYW1JeU5UQUtXbGMxTUV4dFRuWmlWRU5DYWxGWlMwdDNXVUpDUVVkRWRucEJRa05SVWk5RVNERnZaRWhTZDJONmIzWk1NbVJ3WkVkb01WbHBOV3BpTWpCMlUwZHNkUXBoTWtaelRGWkNlV0l6VW5aWk1qbHpUREJvY0dKdGRHaGlRekZSWTIwNU1HSXlUblppUXpoMVdqSnNNR0ZJVm1sTU0yUjJZMjEwYldKSE9UTmplVGxzQ21KdFRuTlpXRnBzVEZkR2QyRlRNV2hrU0ZKc1l6TlNhR1JIYkhaaWFUVTFZbGQ0UVdOdFZtMWplVGx2V2xkR2EyTjVPWGRqYlRsclpGZE9NR0ZYT1hVS1RGZEdkMkZUTVRKTlZFRTBRbWR2Y2tKblJVVkJXVTh2VFVGRlMwSkRiMDFMUkd4clQwUk5kMDVxYkdsT2JWa3lXVmROTkU1dFZUQk5SRlpyVFcxSk5RcE9WRTEzV2tkU2FFMXRWbWxQVjFacFdtcFJNVTR5VVhkSVVWbExTM2RaUWtKQlIwUjJla0ZDUTNkUlVFUkJNVzVoV0ZKdlpGZEpkR0ZIT1hwa1IxWnJDazFGU1VkRGFYTkhRVkZSUW1jM09IZEJVWGRGVGtGM2VXRklVakJqU0UwMlRIazVibUZZVW05a1YwbDFXVEk1ZEV3d2FIQmliWFJvWWtNeFVXTnRPVEFLWWpKT2RtSkRPVWxoVnpWeVdWZDNkRlZJU25aa1J6bHFZakozZDA5QldVdExkMWxDUWtGSFJIWjZRVUpFVVZGeFJFTm5OVnBFWjNwTlJGazFXV3BhYlFwT2JVWnFUMFJhYkU1RVFURmFSRXBwVDFSVmVrMUhVbXRaVkVwc1dXcHNiRmx0V1RCT1ZHUnJUVU4zUjBOcGMwZEJVVkZDWnpjNGQwRlJORVZJWjNkakNtTnRWbTFqZVRsdldsZEdhMk41T1hkamJUbHJaRmRPTUdGWE9YVk1WMFozWVZNeE1rMVVRVnBDWjI5eVFtZEZSVUZaVHk5TlFVVlFRa0Z6VFVOVVZUTUtUVlJWZDA1cVdURk5ha0Y1UW1kdmNrSm5SVVZCV1U4dlRVRkZVVUpEVVUxSmJXZ3daRWhDZWs5cE9IWmFNbXd3WVVoV2FVeHRUblppVXpsSllWYzFjZ3BaVjNkMFZVaEtkbVJIT1dwaU1uZDNSMUZaUzB0M1dVSkNRVWRFZG5wQlFrVlJVVXhFUVd0NFRVUkZlVTFFV1RGT2FtTjNaMWxSUjBOcGMwZEJVVkZDQ21jM09IZEJVa2xGWkdkNE1HRklVakJqU0UwMlRIazVibUZZVW05a1YwbDFXVEk1ZEV3d2FIQmliWFJvWWtNeFVXTnRPVEJpTWs1MllrTTVTV0ZYTlhJS1dWZDNkRlZJU25aa1J6bHFZakozZGt4dFpIQmtSMmd4V1drNU0ySXpTbkphYlhoMlpETk5kbHBYTldwaVIwWXlXbFZHZDJGVlpHcGpRelUxV1ZjeGN3cFJTRXBzV201TmRtRkhWbWhhU0UxMlkwaEtkbHBJVm1wa1IyeDJZbWt4YUdOSGEzUmtha1YzVDBGWlMwdDNXVUpDUVVkRWRucEJRa1YzVVhGRVEyYzFDbHBFWjNwTlJGazFXV3BhYlU1dFJtcFBSRnBzVGtSQk1WcEVTbWxQVkZWNlRVZFNhMWxVU214WmFteHNXVzFaTUU1VVpHdE5RbEZIUTJselIwRlJVVUlLWnpjNGQwRlNVVVZDWjNkRlkwaFdlbUZFUW0xQ1oyOXlRbWRGUlVGWlR5OU5RVVZXUWtablRWWnRhREJrU0VKNlQyazRkbG95YkRCaFNGWnBURzFPZGdwaVV6bEpZVmMxY2xsWGQzUlZTRXAyWkVjNWFtSXlkM1pUUjJ4MVlUSkdjMHhXUW5saU0xSjJXVEk1YzB3eVJtcGtSMngyWW01TmRtTnVWblZqZVRneENrMXFWVEJOVkdONlRYcEJNMDVwT1doa1NGSnNZbGhDTUdONU9IaE5RbU5IUTJselIwRlJVVUpuTnpoM1FWSlpSVU5SZDBoalNFcHdaRzFHTUZwVVFsWUtRbWR2Y2tKblJVVkJXVTh2VFVGRldVSkZZMDFTV0Vwc1kwYzRObE5IYkhWaE1rWnpURlpDZVdJelVuWlpNamx6VERCb2NHSnRkR2hpUXpGUlkyMDVNQXBpTWs1MllrUndlVnBYV1RaamJWWnRZM2s1YjFwWFJtdGplVGwzWTIwNWEyUlhUakJoVnpsMVRGZEdkMkZUTVRKTlZFTkNhVkZaUzB0M1dVSkNRVWhYQ21WUlNVVkJaMUkzUWtoclFXUjNRakZCVGpBNVRVZHlSM2g0UlhsWmVHdGxTRXBzYms1M1MybFRiRFkwTTJwNWRDODBaVXRqYjBGMlMyVTJUMEZCUVVJS2IzTkpPRFp3WjBGQlFWRkVRVVZaZDFKQlNXZGlVVFZvUVc1ellqRTFPRXM0UVdJNE1FMXZZalZEVVc5dVVXWkhlVzEyWW1Sc0sySnNaMkp5VDJ4alF3cEpRa2hqWTNNd2FsWk9WRmRaV2pKTVIxWXZORE51ZUhBMlJqZzFia05UTjNsbEwwRmFTMEZEVjNsVFZrMUJiMGREUTNGSFUwMDBPVUpCVFVSQk1tTkJDazFIVVVOTlNFWkNPRXhWTjIxeU4wTk9hSEl5U3pFdlNVbFJaVEEzSzI5Sk1XOW5ka1YyV1doMVpsVTJOWE0wVHl0cmVITnBNRllyTVhjNGEyOTJZMmdLVFc5blVsbDNTWGROUmxod2VtcFJaVkYwYnk4elEwRkxPV3BFU0d4TU1IWjVabVpzVm5oS1V6bGxWRlkzV0ZCM1YyNVhkMmg1Y1UxNlJIcFZkbUZOV2dwcWMwUTJWRlpRWmdvdExTMHRMVVZPUkNCRFJWSlVTVVpKUTBGVVJTMHRMUzB0Q2c9PSJ9fX19\",\"integratedTime\":1798555102,\"logIndex\":4629417938,\"logID\":\"c0d23d6ad406973f9559f3ba2d1ca01f84147d8ffc5b8445c224f98b9591801d\"}}}",
 } as const;
 
 // ---------------------------------------------------------------- Base64 (pure JS)
@@ -685,9 +689,9 @@ export interface EnclaveAttestationResult {
 }
 
 export const ENCLAVE_OFFLINE_TRUST_BOUNDARIES: string[] = [
-  "Cryptographically verified offline against pinned Sigstore keys: (1) Fulcio Intermediate CA ECDSA P-384/SHA-384 signature on the leaf X.509 cert (blocks self-signed certs), (2) Rekor v1 ECDSA P-256/SHA-256 SignedEntryTimestamp over canonical log entry (blocks forged SETs), (3) leaf ECDSA P-256 signature over digest.txt, and (4) exact Hinkal enclaveApiGcp.yaml workflow SAN + GitHub OIDC + commit SHA parity.",
+  "Cryptographically verified offline against pinned Sigstore keys: (1) Fulcio Intermediate CA ECDSA P-384/SHA-384 signature on the leaf X.509 cert (blocks self-signed certs), (2) Rekor v1 ECDSA P-256/SHA-256 SignedEntryTimestamp over canonical log entry (blocks forged SETs), (3) leaf ECDSA P-256 signature over digest.txt, and (4) exact Hinkal production workflow SAN (enclave-api-attestation.yml / enclaveApiGcp.yaml @ production-api-v1) + GitHub OIDC + commit SHA parity.",
   "Static trust-root caveat: Fulcio Intermediate CA (valid 2022–2031) and Rekor v1 public keys are pinned statically (no live Sigstore TUF root rotation or Certificate Transparency SCT / Rekor Merkle inclusion proof check offline).",
-  "Runtime attestation boundary (cannot run inside connect-src 'none' browser): proving the live server at api.hinkal.io currently runs this exact imageDigest requires fetching a fresh GCP Confidential Space RS256 JWT from /attestation?nonce=<uuid>.",
+  "Runtime attestation boundary (Layer 4): in /offline.html (connect-src 'none'), live runtime checks are disabled by design; on / or /pay, Veilroll cross-binds Layer 4 live GCP Confidential Space AMD SEV RS256 JWT (/attestation?nonce=<uuid>) directly against this offline Sigstore imageDigest.",
 ];
 
 function computeDssePae(payloadType: string, payloadBytes: Uint8Array): Uint8Array {
@@ -814,11 +818,13 @@ export function verifyEnclaveAttestation(args: {
         problems.push(`signature decode error: ${(e as Error).message}`);
       }
 
-      // 3. Exact Hinkal enclaveApiGcp.yaml@refs/heads/production-api-v1 workflow SAN + OID .14 ref + GitHub OIDC + commit SHA check
-      const sanMatch = cert.sanUris.some((u) => u === expectedWorkflowPrefix || u.startsWith(expectedWorkflowPrefix));
+      // 3. Exact Hinkal production workflow SAN + OID .14 ref + GitHub OIDC + commit SHA check
+      const isDefaultExpected = args.expectedWorkflowPrefix === undefined;
+      const sanMatch = isDefaultExpected
+        ? cert.sanUris.some((u) => ALLOWED_HINKAL_PRODUCTION_WORKFLOWS.includes(u))
+        : cert.sanUris.some((u) => u === expectedWorkflowPrefix || u.startsWith(expectedWorkflowPrefix));
       const refMatch =
-        expectedWorkflowPrefix !== DEFAULT_HINKAL_WORKFLOW_PREFIX ||
-        cert.sourceRepositoryRef === DEFAULT_HINKAL_SOURCE_REF;
+        !isDefaultExpected || cert.sourceRepositoryRef === DEFAULT_HINKAL_SOURCE_REF;
       const issuerMatch = cert.oidcIssuer === expectedOidcIssuer;
       checks.fulcioIdentityOk = sanMatch && refMatch && issuerMatch;
       if (!sanMatch) problems.push(`Fulcio SAN URI does not match expected workflow (${expectedWorkflowPrefix})`);
@@ -952,10 +958,12 @@ export function verifyEnclaveAttestation(args: {
         const paeHash = sha256BytesHex(computeDssePae(payloadType, payloadBytes));
         checks.ecdsaP256SignatureOk = verifyEcdsaP256Der(cert.publicKeyP256, paeHash, decodeBase64(sigs[0].sig));
         if (!checks.ecdsaP256SignatureOk) problems.push("DSSE PAE ECDSA P-256 signature verification FAILED");
-        const dsseSanMatch = cert.sanUris.some((u) => u === expectedWorkflowPrefix || u.startsWith(expectedWorkflowPrefix));
+        const isDefaultDsse = args.expectedWorkflowPrefix === undefined;
+        const dsseSanMatch = isDefaultDsse
+          ? cert.sanUris.some((u) => ALLOWED_HINKAL_PRODUCTION_WORKFLOWS.includes(u))
+          : cert.sanUris.some((u) => u === expectedWorkflowPrefix || u.startsWith(expectedWorkflowPrefix));
         const dsseRefMatch =
-          expectedWorkflowPrefix !== DEFAULT_HINKAL_WORKFLOW_PREFIX ||
-          cert.sourceRepositoryRef === DEFAULT_HINKAL_SOURCE_REF;
+          !isDefaultDsse || cert.sourceRepositoryRef === DEFAULT_HINKAL_SOURCE_REF;
         checks.fulcioIdentityOk = dsseSanMatch && dsseRefMatch && cert.oidcIssuer === expectedOidcIssuer;
         if (!checks.fulcioIdentityOk) problems.push("DSSE Fulcio certificate identity/ref does not match expected Hinkal workflow/OIDC");
         checks.commitShaMatched = cert.sourceRepositoryDigest
@@ -1063,4 +1071,273 @@ export function verifyEnclaveAttestation(args: {
 
 function bytesToHexLower(bytes: Uint8Array): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// ---------------------------------------------------------------- Layer 4: Live GCP Confidential Space AMD SEV JWT Verifier
+
+export const GCP_CONFIDENTIAL_SPACE_ISSUER = "https://confidentialcomputing.googleapis.com";
+export const GCP_CONFIDENTIAL_SPACE_JWKS_URI =
+  "https://www.googleapis.com/service_accounts/v1/metadata/jwk/signer@confidentialspace-sign.iam.gserviceaccount.com";
+
+export interface PinnedRsaJwk {
+  kid: string;
+  kty: "RSA";
+  alg: "RS256";
+  use: "sig";
+  n: string;
+  e: string;
+}
+
+/**
+ * Official Google Confidential Space OIDC RSA-2048 public signing keys fetched on 2026-12-30 from
+ * `signer@confidentialspace-sign.iam.gserviceaccount.com`. Embedded statically so browsers can
+ * cryptographically verify the RS256 JWT signature via WebCrypto even though Google's JWKS endpoint
+ * does not emit CORS headers (`Access-Control-Allow-Origin`).
+ */
+export const PINNED_GCP_CONFIDENTIAL_SPACE_JWKS: readonly PinnedRsaJwk[] = [
+  {
+    kid: "1be6ff7287d640316ddc929e1a8b21fbca7e54e7",
+    alg: "RS256",
+    kty: "RSA",
+    use: "sig",
+    n: "wN8cCOiG25yyEDaq-KuxykXzUqDfiFgpaRhBoHQqWn2ocr3WspS1t5ToaBWhF9brM9IQwQ3qsdbkAkn9goIoHPqepPnMvpvk5wdow_ummRQ2TvsDUcodf0TCQ9PXDpG76_pOQ7XbQo808Apomh0Tk45_xqWPH2GSAGNd-Mv3M8M5jGO36Y5oIuWAiy617PazWzsc75XYBvMpvLdO9TDdkasw-ke1xHODhybJD6v7ng-g3xZPXiPxmhu7f_Qcxe--5bVN1b9iq__0EGfoRpVgCUusl8b8UmpMJsuvZUNqTdpTXKAC_2GrIXaVTicf35tX1bDmBOFWDsiham82ub8UGw",
+    e: "AQAB",
+  },
+  {
+    kid: "c691621e2335a946ba9e6f0b16898f8d0f859aec",
+    alg: "RS256",
+    kty: "RSA",
+    use: "sig",
+    n: "0kxRMoPTJ_Fs-jMzTBJG-OBt_VM6o4dZNm0xr4JIQ_6UmM9ZCn7ILGgrL-Vyt6S2Lw0RkBJvsj3WcBvMsj5TM5wc-nT5v5Fd02B0jWsoce1CEhFIS06OGjQoqJEWF8g9_G1t0P4LxNMQzjeN-TokSq6__DacY67Dijue-V0wRUFkoLcdwtmCnwQ6RgQnXw9saM4jYhJmDVsL6SXfzfwI39wSqyEX-yY9s4v6L4G5gpNAsxyqv33w5GOmh9fFVxkGlZVIsW8Gz3P2Ngg-Lc-MFNrnPXDPy65D43tXqwC7wKMuJpGXoktFk_VorJu7vrjrcbEF0av7ArjafCL3BE5Eqw",
+    e: "AQAB",
+  },
+] as const;
+
+export interface LiveAttestationApiPayload {
+  jwt: string;
+  imageDigest?: string;
+  nonce?: string;
+  verificationPublicKey?: string;
+  responseBinding?: { status?: number; requestHash?: string };
+}
+
+export interface LiveEnclaveAttestationResult {
+  ok: boolean;
+  issuer: string | null;
+  kid: string | null;
+  hwmodel: string | null;
+  hwmodelNote: string | null;
+  secboot: boolean | null;
+  dbgstat: string | null;
+  eatNonce: string | null;
+  jwtImageDigest: string | null;
+  apiImageDigest: string | null;
+  imageReference: string | null;
+  issuedAtUtc: string | null;
+  expiresAtUtc: string | null;
+  rs256Status: "VERIFIED_WEBCRYPTO" | "KEY_ROTATED_UNPINNED" | "INVALID_SIGNATURE" | "WEBCRYPTO_UNAVAILABLE";
+  checks: {
+    jwtParsed: boolean;
+    issuerOk: boolean;
+    hwmodelOk: boolean;
+    secbootOk: boolean;
+    dbgstatOk: boolean;
+    nonceMatched: boolean;
+    notExpired: boolean;
+    rs256SignatureOk: boolean;
+    imageDigestMatchedSigstore: boolean;
+  };
+  problems: string[];
+}
+
+export function decodeBase64Url(raw: string): Uint8Array {
+  const b64 = raw.replace(/-/g, "+").replace(/_/g, "/");
+  const pad = b64.length % 4 === 0 ? "" : "=".repeat(4 - (b64.length % 4));
+  return decodeBase64(b64 + pad);
+}
+
+/**
+ * Layer 4 End-to-End Hardware Chain Verifier:
+ * Verifies a live `GET https://api.hinkal.io/attestation?nonce=<uuid>` response (GCP Confidential
+ * Space RS256 AMD SEV JWT) and cross-binds `submods.container.image_digest` 1/1 against the
+ * offline Sigstore-verified `digest.txt` image digest.
+ */
+export async function verifyLiveEnclaveAttestationResponse(args: {
+  payload: LiveAttestationApiPayload;
+  expectedNonce: string;
+  expectedSigstoreImageDigest: string;
+  nowSec?: number;
+  jwks?: readonly PinnedRsaJwk[];
+}): Promise<LiveEnclaveAttestationResult> {
+  const nowSec = args.nowSec ?? Math.floor(Date.now() / 1000);
+  const jwks = args.jwks ?? PINNED_GCP_CONFIDENTIAL_SPACE_JWKS;
+  const problems: string[] = [];
+  const checks = {
+    jwtParsed: false,
+    issuerOk: false,
+    hwmodelOk: false,
+    secbootOk: false,
+    dbgstatOk: false,
+    nonceMatched: false,
+    notExpired: false,
+    rs256SignatureOk: false,
+    imageDigestMatchedSigstore: false,
+  };
+
+  const result: LiveEnclaveAttestationResult = {
+    ok: false,
+    issuer: null,
+    kid: null,
+    hwmodel: null,
+    hwmodelNote: null,
+    secboot: null,
+    dbgstat: null,
+    eatNonce: null,
+    jwtImageDigest: null,
+    apiImageDigest: typeof args.payload?.imageDigest === "string" ? args.payload.imageDigest : null,
+    imageReference: null,
+    issuedAtUtc: null,
+    expiresAtUtc: null,
+    rs256Status: "WEBCRYPTO_UNAVAILABLE",
+    checks,
+    problems,
+  };
+
+  const rawJwt = typeof args.payload?.jwt === "string" ? args.payload.jwt.trim() : "";
+  const parts = rawJwt.split(".");
+  if (parts.length !== 3) {
+    problems.push("Attestation response missing valid 3-segment RS256 JWT");
+    return result;
+  }
+
+  let header: Record<string, unknown>;
+  let body: Record<string, unknown>;
+  let sigBytes: Uint8Array;
+  try {
+    header = parseSafeJson(bytesToUtf8(decodeBase64Url(parts[0]!)), 32 * 1024) as Record<string, unknown>;
+    body = parseSafeJson(bytesToUtf8(decodeBase64Url(parts[1]!)), 128 * 1024) as Record<string, unknown>;
+    sigBytes = decodeBase64Url(parts[2]!);
+    checks.jwtParsed = true;
+  } catch (e) {
+    problems.push(`Failed to decode attestation JWT: ${(e as Error).message}`);
+    return result;
+  }
+
+  result.kid = typeof header.kid === "string" ? header.kid : null;
+  result.issuer = typeof body.iss === "string" ? body.iss : null;
+  result.hwmodel = typeof body.hwmodel === "string" ? body.hwmodel : null;
+  result.secboot = typeof body.secboot === "boolean" ? body.secboot : null;
+  result.dbgstat = typeof body.dbgstat === "string" ? body.dbgstat : null;
+  const rawEatNonce = body.eat_nonce;
+  result.eatNonce =
+    typeof rawEatNonce === "string"
+      ? rawEatNonce
+      : Array.isArray(rawEatNonce) && typeof rawEatNonce[0] === "string"
+        ? rawEatNonce[0]
+        : null;
+
+  const container = (body.submods as Record<string, unknown> | undefined)?.container as Record<string, unknown> | undefined;
+  result.jwtImageDigest = typeof container?.image_digest === "string" ? container.image_digest : null;
+  result.imageReference = typeof container?.image_reference === "string" ? container.image_reference : null;
+
+  const iat = typeof body.iat === "number" ? body.iat : NaN;
+  const exp = typeof body.exp === "number" ? body.exp : NaN;
+  if (Number.isFinite(iat)) result.issuedAtUtc = new Date(iat * 1000).toISOString();
+  if (Number.isFinite(exp)) result.expiresAtUtc = new Date(exp * 1000).toISOString();
+
+  checks.issuerOk = result.issuer === GCP_CONFIDENTIAL_SPACE_ISSUER;
+  if (!checks.issuerOk) problems.push(`Unexpected JWT issuer: ${result.issuer ?? "missing"}`);
+
+  if (result.hwmodel === "GCP_AMD_SEV" || result.hwmodel === "GCP_AMD_SEV_SNP") {
+    checks.hwmodelOk = true;
+    result.hwmodelNote =
+      result.hwmodel === "GCP_AMD_SEV"
+        ? "GCP Confidential Space currently emits hwmodel=\"GCP_AMD_SEV\" in production tokens (valid AMD SEV TEE)."
+        : "AMD SEV-SNP hardware attestation claim confirmed.";
+  } else {
+    problems.push(`Unexpected hardware TEE model: ${result.hwmodel ?? "missing"}`);
+  }
+
+  checks.secbootOk = result.secboot === true;
+  if (!checks.secbootOk) problems.push("Confidential VM secure boot (secboot) is not true");
+
+  checks.dbgstatOk = result.dbgstat === "disabled-since-boot";
+  if (!checks.dbgstatOk) problems.push(`Unexpected debug state: ${result.dbgstat ?? "missing"}`);
+
+  checks.nonceMatched = Boolean(args.expectedNonce) && result.eatNonce === args.expectedNonce;
+  if (!checks.nonceMatched) {
+    problems.push(`Replay-protection nonce mismatch: expected "${args.expectedNonce}", got "${result.eatNonce ?? "missing"}"`);
+  }
+
+  checks.notExpired = Number.isFinite(exp) && exp > nowSec;
+  if (!checks.notExpired) problems.push("Attestation JWT is expired or missing exp claim");
+
+  const expectedDigest = args.expectedSigstoreImageDigest.trim().toLowerCase();
+  const jwtDigest = (result.jwtImageDigest ?? "").trim().toLowerCase();
+  const apiDigest = (result.apiImageDigest ?? jwtDigest).trim().toLowerCase();
+  checks.imageDigestMatchedSigstore =
+    expectedDigest.startsWith("sha256:") && jwtDigest === expectedDigest && apiDigest === expectedDigest;
+  if (!checks.imageDigestMatchedSigstore) {
+    problems.push(
+      `Live enclave container imageDigest (${result.jwtImageDigest ?? "missing"}) does not match offline Sigstore digest.txt (${args.expectedSigstoreImageDigest})`,
+    );
+  }
+
+  // RS256 Cryptographic Signature Check via WebCrypto against Pinned Google Confidential Space JWKS
+  const alg = typeof header.alg === "string" ? header.alg : "";
+  const subtle = globalThis.crypto?.subtle;
+  if (alg !== "RS256") {
+    result.rs256Status = "INVALID_SIGNATURE";
+    problems.push(`Unsupported JWT signing algorithm: ${alg || "missing"} (expected RS256)`);
+  } else if (!subtle) {
+    result.rs256Status = "WEBCRYPTO_UNAVAILABLE";
+    problems.push("WebCrypto SubtleCrypto unavailable for RS256 signature verification");
+  } else {
+    const matchedKey = jwks.find((k) => k.kid === result.kid);
+    if (!matchedKey) {
+      result.rs256Status = "KEY_ROTATED_UNPINNED";
+      problems.push(
+        `Google Confidential Space rotated signing key (kid ${result.kid ?? "missing"} not in pinned 2026-12-30 JWKS snapshot; refresh from ${GCP_CONFIDENTIAL_SPACE_JWKS_URI})`,
+      );
+    } else {
+      try {
+        const cryptoKey = await subtle.importKey(
+          "jwk",
+          { kty: matchedKey.kty, n: matchedKey.n, e: matchedKey.e, alg: "RS256", ext: true },
+          { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+          false,
+          ["verify"],
+        );
+        const rawSigning = toUtf8Bytes(`${parts[0]!}.${parts[1]!}`);
+        const signingInput = new Uint8Array(new ArrayBuffer(rawSigning.length));
+        signingInput.set(rawSigning);
+        const sigCopy = new Uint8Array(new ArrayBuffer(sigBytes.length));
+        sigCopy.set(sigBytes);
+        const valid = await subtle.verify({ name: "RSASSA-PKCS1-v1_5" }, cryptoKey, sigCopy, signingInput);
+        if (valid) {
+          checks.rs256SignatureOk = true;
+          result.rs256Status = "VERIFIED_WEBCRYPTO";
+        } else {
+          result.rs256Status = "INVALID_SIGNATURE";
+          problems.push("GCP Confidential Space RS256 JWT signature verification FAILED");
+        }
+      } catch (e) {
+        result.rs256Status = "INVALID_SIGNATURE";
+        problems.push(`WebCrypto RS256 verification error: ${(e as Error).message}`);
+      }
+    }
+  }
+
+  result.ok =
+    problems.length === 0 &&
+    checks.jwtParsed &&
+    checks.issuerOk &&
+    checks.hwmodelOk &&
+    checks.secbootOk &&
+    checks.dbgstatOk &&
+    checks.nonceMatched &&
+    checks.notExpired &&
+    checks.rs256SignatureOk &&
+    checks.imageDigestMatchedSigstore;
+  return result;
 }

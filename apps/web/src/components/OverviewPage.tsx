@@ -1,0 +1,385 @@
+import { useState } from "react";
+import {
+  HINKAL_FOUR_PATTERNS,
+  LIVE_MAINNET_PROOF,
+  LIVE_PRIVATE_ROUTING_PROOF,
+  MAINNET_EXPOSURE_SLICE,
+} from "../data/verifiedEvidence";
+
+type Perspective = "public" | "contractor" | "accountant";
+
+interface OverviewPageProps {
+  onOpenPay: () => void;
+  onOpenTamperLab: () => void;
+  onOpenAuditorPr: () => void;
+  onOpenContractor: () => void;
+}
+
+function shortHex(h: string, head = 10, tail = 6): string {
+  if (h.length <= head + tail + 2) return h;
+  return `${h.slice(0, head)}…${h.slice(-tail)}`;
+}
+
+const PERSPECTIVE_ROWS: Record<
+  Perspective,
+  {
+    headline: string;
+    badge: string;
+    badgeClass: string;
+    summary: string;
+    fields: { label: string; publicBatch: string; veilroll: string; shielded: boolean }[];
+  }
+> = {
+  public: {
+    headline: "What a Public BscScan Observer Sees",
+    badge: "LINK BROKEN ON-CHAIN",
+    badgeClass: "stamp-pass",
+    summary:
+      "On BscScan, public USDT batch payouts expose every contractor address and salary. With Veilroll powered by Hinkal, contractor stealth identities and payroll manifests stay off the public ledger.",
+    fields: [
+      {
+        label: "Treasury → Contractor Link",
+        publicBatch: "100% Public (direct ERC-20 Transfer)",
+        veilroll: "Shielded through Hinkal Pool (0x7cb6…Cfa4)",
+        shielded: true,
+      },
+      {
+        label: "L001 Private Recipient (0xad37…ce3d)",
+        publicBatch: "Permanent wallet + full salary history",
+        veilroll: "One-time stealth commitment 0x14216f0d…04e8",
+        shielded: true,
+      },
+      {
+        label: "Other Contractors & Headcount",
+        publicBatch: "All recipients listed in 1 transaction",
+        veilroll: "Hidden (256-slot padded payslip tree)",
+        shielded: true,
+      },
+      {
+        label: "Public Metadata (Candid Scope)",
+        publicBatch: "Every address & exact wei visible",
+        veilroll: "Deposit (2.00 USDT), relayer fee (0.022208 USDT), & public withdrawals visible — mitigate via standard denomination buckets",
+        shielded: false,
+      },
+    ],
+  },
+  contractor: {
+    headline: "What One Contractor Sees (L001 · 0xad37…ce3d)",
+    badge: "OWN PAYSLIP ONLY",
+    badgeClass: "stamp-neutral",
+    summary:
+      "Each contractor receives a signed v2 padded payslip proving their own income (0.80 USDT) against the real BSC receipt — without seeing teammates' pay, headcount, or company burn rate.",
+    fields: [
+      {
+        label: "Own Verified Payout",
+        publicBatch: "Public to everyone on BscScan",
+        veilroll: "0.80 USDT verified via BN254 Poseidon4 (1/1 match)",
+        shielded: true,
+      },
+      {
+        label: "Employer Authority Proof",
+        publicBatch: "Wallet address only",
+        veilroll: "EIP-191 signed payslip + Corporate Delegation cert",
+        shielded: true,
+      },
+      {
+        label: "Colleagues' Salaries & Team Size",
+        publicBatch: "100% Visible to every teammate",
+        veilroll: "Zero visibility (fixed 2⁸ = 256 padded Merkle depth)",
+        shielded: true,
+      },
+      {
+        label: "Bank / Tax Income Proof",
+        publicBatch: "Must reveal entire public wallet history",
+        veilroll: "Offline verifiable payslip + threshold check (≥ 0.50 USDT)",
+        shielded: true,
+      },
+    ],
+  },
+  accountant: {
+    headline: "What Your Accountant / Auditor Verifies",
+    badge: "0 WEI CONSERVATION DELTA",
+    badgeClass: "stamp-pass",
+    summary:
+      "Holding the read-only single-period viewing key (or zero-secret AuditBundleV2), your accountant independently reconciles every wei from raw BSC receipts — with optional air-gapped verification at /offline.html.",
+    fields: [
+      {
+        label: "Payroll Manifest Integrity",
+        publicBatch: "Trusts payer's CSV spreadsheet",
+        veilroll: "Pre-payment EIP-191 signed Merkle root verified",
+        shielded: true,
+      },
+      {
+        label: "2026-12-18 4-Tx Payroll Audit",
+        publicBatch: "Manual explorer checks",
+        veilroll: "PASS · 0 wei delta · 1,363-leaf root verified at blk 140,237,525",
+        shielded: true,
+      },
+      {
+        label: "2026-12-24 Private Routing (PR-01)",
+        publicBatch: "Unverified bridge/relay receipts",
+        veilroll: "PASS · 0 wei delta · DepositOnChainUtxos Poseidon4 1/1 match (blk 141,260,155–216)",
+        shielded: true,
+      },
+      {
+        label: "Exportable Books",
+        publicBatch: "Ad-hoc screenshots",
+        veilroll: "Lossless exact-wei Accounting CSV + printable Reconciliation Report",
+        shielded: true,
+      },
+    ],
+  },
+};
+
+export function OverviewPage({ onOpenPay, onOpenTamperLab, onOpenAuditorPr, onOpenContractor }: OverviewPageProps) {
+  const [perspective, setPerspective] = useState<Perspective>("public");
+  const [showCaveats, setShowCaveats] = useState(false);
+  const view = PERSPECTIVE_ROWS[perspective];
+
+  return (
+    <div className="panel-inner" data-testid="overview-page">
+      {/* 15-Second Executive Hero */}
+      <section className="ledger-card hero-card" aria-labelledby="overview-hero-heading">
+        <div className="hero-layout">
+          <div className="hero-copy">
+            <span className="brand-eyebrow">BNB Smart Chain Mainnet · Powered by Hinkal</span>
+            <h2 id="overview-hero-heading" className="hero-headline">
+              Private payouts powered by Hinkal. Books your accountant can verify.
+            </h2>
+            <p className="hero-lead">
+              Pay 5 contractors in one private batch. BscScan sees no link; your accountant verifies every cent.
+            </p>
+            <div className="control-bar hero-cta-row" data-testid="hero-primary-ctas">
+              <button type="button" className="btn btn-active btn-lg" data-testid="cta-run-payroll" onClick={onOpenPay}>
+                Run a Payroll (/pay) →
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger-outline btn-lg"
+                data-testid="cta-fake-books"
+                onClick={onOpenTamperLab}
+              >
+                Try to Fake the Books
+              </button>
+              <a className="btn btn-subtle" href="/offline.html" data-testid="cta-offline-auditor">
+                Air-Gapped Auditor (/offline.html) ↗
+              </a>
+            </div>
+            <p className="hero-meta">
+              <strong>6 live BSC mainnet transactions</strong> across <strong>4 Hinkal payment paths</strong> · Zero custom
+              contracts · Zero backend servers · No wallet required to explore
+            </p>
+          </div>
+
+          <div className="hero-pain-panel" aria-label="Empirical BSC public payroll exposure">
+            <span className="stamp stamp-warn">REAL BSC MAINNET EXPOSURE (2.5-HOUR SAMPLE)</span>
+            <div className="pain-stat-row">
+              <div>
+                <div className="pain-big-num">{MAINNET_EXPOSURE_SLICE.payrollLikeBatches}</div>
+                <div className="pain-label">payroll-like public batches</div>
+              </div>
+              <div>
+                <div className="pain-big-num">{MAINNET_EXPOSURE_SLICE.payrollLikeRecipients.toLocaleString()}</div>
+                <div className="pain-label">contractor addresses exposed</div>
+              </div>
+            </div>
+            <p className="pain-note">
+              Measured from {MAINNET_EXPOSURE_SLICE.totalUsdtTransfers.toLocaleString()} BSC USDT transfers in blocks{" "}
+              <span className="mono">{MAINNET_EXPOSURE_SLICE.blockRange}</span> ({MAINNET_EXPOSURE_SLICE.windowLabel}; median{" "}
+              <strong>{MAINNET_EXPOSURE_SLICE.medianUsdt} USDT</strong>, P90{" "}
+              <strong>{MAINNET_EXPOSURE_SLICE.p90Usdt.toLocaleString()} USDT</strong>,{" "}
+              <strong>{MAINNET_EXPOSURE_SLICE.publicExposurePct}% public</strong> — heuristic sample, not a census).
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Same Real Mainnet Payroll — 3-Perspective Interactive Switcher */}
+      <section className="ledger-card" aria-labelledby="perspective-heading" data-testid="perspective-comparison">
+        <div className="ledger-card-header">
+          <div>
+            <h3 id="perspective-heading" className="ledger-card-title">
+              One Real BSC Mainnet Payroll — Three Perspectives
+            </h3>
+            <p className="ledger-card-subtitle">
+              Switch roles to inspect what is shielded and what is verifiable on our live BSC mainnet runs (
+              <a
+                href={`https://bscscan.com/tx/${LIVE_MAINNET_PROOF.txs[1].txHash}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mono"
+              >
+                L001 {shortHex(LIVE_MAINNET_PROOF.txs[1].txHash)} ↗
+              </a>{" "}
+              and{" "}
+              <a
+                href={`https://bscscan.com/tx/${LIVE_PRIVATE_ROUTING_PROOF.withdrawTxHash}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mono"
+              >
+                PR-01 {shortHex(LIVE_PRIVATE_ROUTING_PROOF.withdrawTxHash)} ↗
+              </a>
+              ).
+            </p>
+          </div>
+          <span className={`stamp ${view.badgeClass}`} data-testid="perspective-badge">
+            {view.badge}
+          </span>
+        </div>
+
+        <div className="control-bar" role="group" aria-label="Payroll visibility perspective switcher" style={{ marginBlockEnd: "1rem" }}>
+          <button
+            type="button"
+            className={perspective === "public" ? "btn btn-active" : "btn"}
+            aria-pressed={perspective === "public"}
+            data-testid="perspective-public"
+            onClick={() => setPerspective("public")}
+          >
+            1. Public BscScan
+          </button>
+          <button
+            type="button"
+            className={perspective === "contractor" ? "btn btn-active" : "btn"}
+            aria-pressed={perspective === "contractor"}
+            data-testid="perspective-contractor"
+            onClick={() => setPerspective("contractor")}
+          >
+            2. Contractor (L001 Payslip)
+          </button>
+          <button
+            type="button"
+            className={perspective === "accountant" ? "btn btn-active" : "btn"}
+            aria-pressed={perspective === "accountant"}
+            data-testid="perspective-accountant"
+            onClick={() => setPerspective("accountant")}
+          >
+            3. Accountant (0-Wei Audit)
+          </button>
+        </div>
+
+        <p style={{ margin: "0 0 0.85rem", fontSize: "0.9rem", color: "var(--ink-secondary)" }}>
+          <strong>{view.headline}:</strong> {view.summary}
+        </p>
+
+        <div tabIndex={0} role="region" aria-labelledby="perspective-table-caption" className="table-wrapper">
+          <table className="data-table">
+            <caption id="perspective-table-caption">
+              Side-by-Side Comparison: Public USDT Batch vs. Veilroll Powered by Hinkal ({perspective})
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Payroll Fact</th>
+                <th scope="col">Standard Public USDT Batch</th>
+                <th scope="col">Veilroll (Powered by Hinkal)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {view.fields.map((row) => (
+                <tr key={row.label}>
+                  <th scope="row">{row.label}</th>
+                  <td data-label="Standard Public USDT Batch" style={{ color: "var(--fail)" }}>
+                    {row.publicBatch}
+                  </td>
+                  <td data-label="Veilroll (Powered by Hinkal)">
+                    <strong style={{ color: row.shielded ? "var(--pass)" : "var(--warn)" }}>{row.veilroll}</strong>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="control-bar" style={{ marginBlockStart: "0.85rem" }}>
+          <button type="button" className="btn btn-subtle" onClick={onOpenContractor}>
+            Verify L001 Payslip →
+          </button>
+          <button type="button" className="btn btn-subtle" onClick={onOpenAuditorPr} data-testid="open-pr-in-auditor">
+            Inspect 2026-12-24 Private Routing Receipt in Auditor →
+          </button>
+          <button
+            type="button"
+            className="btn btn-subtle"
+            aria-expanded={showCaveats}
+            onClick={() => setShowCaveats((s) => !s)}
+          >
+            {showCaveats ? "Hide Privacy Scope Details" : "Inspect Candid Privacy Scope"}
+          </button>
+        </div>
+
+        {showCaveats && (
+          <div className="notice notice-warn" style={{ marginBlockStart: "0.75rem", fontSize: "0.83rem" }}>
+            <strong>Candid Privacy Boundaries:</strong> Shielding deposits, public withdrawals, and relayer fees remain public on
+            BSC (our 2026-12-18 demo also documented BSC&apos;s 25 bps surcharge inside public <span className="mono">flatFee</span>
+            ). Use Veilroll&apos;s Fixed-Denomination Splitter + randomized delay schedule across multi-payee batches, keep surplus
+            shielded, and use a fresh single-period payer wallet per run. Full details in <span className="mono">THREAT-MODEL.md</span>.
+          </div>
+        )}
+      </section>
+
+      {/* Live BSC Mainnet Proof — 4 Hinkal Payment Paths (6 Real Mainnet Txs) */}
+      <section className="ledger-card" aria-labelledby="paths-heading" data-testid="mainnet-hero-strip">
+        <div className="ledger-card-header">
+          <div>
+            <h3 id="paths-heading" className="ledger-card-title">
+              All 4 Hinkal Payment Paths Live on BNB Smart Chain Mainnet (6 Real Txs)
+            </h3>
+            <p className="ledger-card-subtitle">
+              Direct integration with Hinkal&apos;s official BSC mainnet contracts (<span className="mono">0x7cb6…Cfa4</span> &amp;{" "}
+              <span className="mono">DepositOnChainUtxos 0x5c67…02B0</span>). Separate audit scopes: 2026-12-18 4-tx payroll
+              bundle (1,363-leaf root verified at block 140,237,525) + 2026-12-24 2-tx Private Routing proof (blocks
+              141,260,155–141,260,216).
+            </p>
+          </div>
+          <span className="stamp stamp-pass" data-testid="hero-live-patterns-badge">
+            4 PAYMENT PATHS LIVE · 6 MAINNET TXS
+          </span>
+        </div>
+
+        <div className="metric-grid" data-testid="hinkal-four-patterns-grid">
+          {HINKAL_FOUR_PATTERNS.map((p) => (
+            <div key={p.id} className="metric-box" data-testid={`hinkal-pattern-${p.id}`}>
+              <span className="metric-label">
+                {p.code} · {p.flow}
+              </span>
+              <span className="metric-value" style={{ fontSize: "0.95rem" }}>
+                {p.title}
+              </span>
+              <span className="metric-note">
+                <span className="stamp stamp-pass" style={{ fontSize: "0.66rem", padding: "0.1rem 0.35rem" }}>
+                  {p.statusLabel}
+                </span>{" "}
+                <a href={`https://bscscan.com/tx/${p.txHash}`} target="_blank" rel="noopener noreferrer" className="mono">
+                  {p.primaryTxLabel ? `${p.primaryTxLabel}: ` : ""}
+                  {shortHex(p.txHash, 10, 6)} ↗
+                </a>
+                {p.secondaryTxHash && (
+                  <>
+                    {" · "}
+                    <a
+                      href={`https://bscscan.com/tx/${p.secondaryTxHash}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mono"
+                    >
+                      {p.secondaryTxLabel ? `${p.secondaryTxLabel}: ` : ""}
+                      {shortHex(p.secondaryTxHash, 10, 6)} ↗
+                    </a>
+                  </>
+                )}
+              </span>
+              <span className="metric-note" style={{ marginTop: "0.15rem" }}>
+                {p.detail}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        <p style={{ margin: "0.85rem 0 0", fontSize: "0.83rem", color: "var(--ink-secondary)" }}>
+          The same private payout and verifiable bookkeeping workflow supports <strong>contractor payroll</strong>,{" "}
+          <strong>contributor rewards</strong>, and <strong>partner commissions</strong>.
+        </p>
+      </section>
+    </div>
+  );
+}

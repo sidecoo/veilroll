@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self';"
+    />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=" />
+    <title>Veilroll Offline Auditor — Air-Gapped Verification (connect-src 'none')</title>
+    <meta
+      name="description"
+      content="Air-gapped offline payroll verification workbench with strict connect-src 'none' network isolation."
+    />
+  </head>
+  <body data-veilroll-entry="offline">
+    <div id="root"></div>
+    <script type="module" src="/src/offlineMain.tsx"></script>
+  </body>
+</html>

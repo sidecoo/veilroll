@@ -1,22 +1,53 @@
-import { useRef, useState, type KeyboardEvent } from "react";
-import { AuditorWorkbench } from "./components/AuditorWorkbench";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { AuditorWorkbench, type AuditorDatasetMode } from "./components/AuditorWorkbench";
 import { ContractorProofPage } from "./components/ContractorProofPage";
+import { OverviewPage } from "./components/OverviewPage";
 import { PayrollPlanner } from "./components/PayrollPlanner";
 import { PublicEvidencePage } from "./components/PublicEvidencePage";
 import { DEMO_VIDEO_URL, REPO_URL } from "./data/verifiedEvidence";
+import type { CheatId } from "./lib/auditor";
 
-type TabId = "auditor" | "contractor" | "payer" | "public";
+export type TabId = "overview" | "payer" | "auditor" | "contractor" | "public";
 
 const TABS: { id: TabId; code: string; label: string }[] = [
-  { id: "auditor", code: "01", label: "Auditor" },
-  { id: "contractor", code: "02", label: "Contractor" },
-  { id: "payer", code: "03", label: "Payer" },
-  { id: "public", code: "04", label: "Public & Evidence" },
+  { id: "overview", code: "01", label: "Overview" },
+  { id: "payer", code: "02", label: "Pay (/pay)" },
+  { id: "auditor", code: "03", label: "Auditor" },
+  { id: "contractor", code: "04", label: "Contractor" },
+  { id: "public", code: "05", label: "Evidence" },
 ];
 
-export function App() {
-  const [activeTab, setActiveTab] = useState<TabId>("auditor");
+function resolveInitialTab(propTab?: TabId): TabId {
+  if (propTab) return propTab;
+  if (typeof document !== "undefined" && document.body?.dataset?.veilrollEntry === "pay") {
+    return "payer";
+  }
+  if (typeof window !== "undefined") {
+    const p = window.location.pathname.toLowerCase();
+    if (p === "/pay" || p.startsWith("/pay/")) return "payer";
+    if (p === "/audit" || p.startsWith("/audit/")) return "auditor";
+    if (p === "/contractor" || p.startsWith("/contractor/")) return "contractor";
+    if (p === "/evidence" || p.startsWith("/evidence/")) return "public";
+  }
+  return "overview";
+}
+
+export function App({ initialTab }: { initialTab?: TabId } = {}) {
+  const [activeTab, setActiveTab] = useState<TabId>(() => resolveInitialTab(initialTab));
+  const [auditorDataset, setAuditorDataset] = useState<AuditorDatasetMode>("mainnet_bundle");
+  const [auditorCheat, setAuditorCheat] = useState<CheatId>("none");
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onPopState = () => setActiveTab(resolveInitialTab());
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  const selectTab = (next: TabId) => {
+    setActiveTab(next);
+  };
 
   const selectByIndex = (nextIdx: number) => {
     const normalized = (nextIdx + TABS.length) % TABS.length;
@@ -45,30 +76,44 @@ export function App() {
     }
   };
 
+  const openTamperLab = () => {
+    setAuditorDataset("mainnet_bundle");
+    setAuditorCheat("missing_payout");
+    setActiveTab("auditor");
+  };
+
+  const openPrivateRoutingInAuditor = () => {
+    setAuditorDataset("private_routing_bundle");
+    setAuditorCheat("none");
+    setActiveTab("auditor");
+  };
+
   return (
     <>
       <header className="masthead">
         <div className="masthead-inner">
           <div className="masthead-top">
             <div className="brand-block">
-              <span className="brand-eyebrow">BNB Smart Chain Mainnet (Chain 56) · Hinkal Shielded Pool · Selective Disclosure</span>
+              <span className="brand-eyebrow">BNB Smart Chain Mainnet (Chain 56) · Powered by Hinkal</span>
               <h1 className="brand-title">Veilroll</h1>
               <p className="brand-subtitle">
-                Pay contractors privately on BSC Mainnet without exposing salaries or vendor lists — and verify every wei
-                offline against raw BSC receipts, pinned Sigstore enclave attestations, and 2026-07 double-spend invariants.
+                Institutional private contractor payroll on BNB Chain with verifiable bookkeeping.
               </p>
             </div>
-            <div className="zero-network-strip" role="note" aria-label="Network isolation guarantee">
-              <span className="zero-network-title">ZERO CALLS TO API.HINKAL.IO / ENCLAVE</span>
-              <span className="zero-network-sub">
-                Strict CSP (<span className="mono">connect-src &apos;none&apos;</span>). Single{" "}
-                <span className="mono">@veilroll/core</span> engine · 4/4 Hinkal patterns LIVE (6 mainnet txs) · 1,363-leaf BSC root verified.
+            <div className="partner-status-strip" role="note" aria-label="Mainnet deployment and offline auditor boundary">
+              <span className="partner-status-title">4 PAYMENT PATHS LIVE · 6 BSC MAINNET TXS</span>
+              <span className="partner-status-sub">
+                Live <span className="mono">@hinkal/common</span> in <a href="/pay">/pay</a> (lazy-loaded) · Air-gapped{" "}
+                <span className="mono">connect-src &apos;none&apos;</span> audit at{" "}
+                <a href="/offline.html" data-testid="header-offline-link">
+                  /offline.html ↗
+                </a>
               </span>
             </div>
           </div>
 
           <div className="masthead-nav-bar no-print">
-            <div className="tablist-row" role="tablist" aria-label="Veilroll role-based modules">
+            <div className="tablist-row" role="tablist" aria-label="Veilroll modules">
               {TABS.map((tab, idx) => {
                 const selected = activeTab === tab.id;
                 return (
@@ -83,7 +128,7 @@ export function App() {
                     className="tab-btn"
                     aria-selected={selected}
                     tabIndex={selected ? 0 : -1}
-                    onClick={() => setActiveTab(tab.id)}
+                    onClick={() => selectTab(tab.id)}
                     onKeyDown={(e) => handleTabKeyDown(e, idx)}
                   >
                     <span className="tab-index">{tab.code}</span>
@@ -93,6 +138,9 @@ export function App() {
               })}
             </div>
             <div className="masthead-links" aria-label="Project links">
+              <a className="masthead-ext-link" href="/offline.html" data-testid="offline-link-header">
+                Offline Auditor ↗
+              </a>
               <a
                 className="masthead-ext-link"
                 href={REPO_URL}
@@ -119,20 +167,18 @@ export function App() {
       <main className="workspace-main">
         <div
           role="tabpanel"
-          aria-labelledby="tab-auditor"
-          hidden={activeTab !== "auditor"}
-          tabIndex={activeTab === "auditor" ? 0 : undefined}
+          aria-labelledby="tab-overview"
+          hidden={activeTab !== "overview"}
+          tabIndex={activeTab === "overview" ? 0 : undefined}
         >
-          {activeTab === "auditor" && <AuditorWorkbench />}
-        </div>
-
-        <div
-          role="tabpanel"
-          aria-labelledby="tab-contractor"
-          hidden={activeTab !== "contractor"}
-          tabIndex={activeTab === "contractor" ? 0 : undefined}
-        >
-          {activeTab === "contractor" && <ContractorProofPage />}
+          {activeTab === "overview" && (
+            <OverviewPage
+              onOpenPay={() => selectTab("payer")}
+              onOpenTamperLab={openTamperLab}
+              onOpenAuditorPr={openPrivateRoutingInAuditor}
+              onOpenContractor={() => selectTab("contractor")}
+            />
+          )}
         </div>
 
         <div
@@ -142,6 +188,35 @@ export function App() {
           tabIndex={activeTab === "payer" ? 0 : undefined}
         >
           {activeTab === "payer" && <PayrollPlanner />}
+        </div>
+
+        <div
+          role="tabpanel"
+          aria-labelledby="tab-auditor"
+          hidden={activeTab !== "auditor"}
+          tabIndex={activeTab === "auditor" ? 0 : undefined}
+        >
+          {activeTab === "auditor" && (
+            <AuditorWorkbench
+              datasetMode={auditorDataset}
+              onDatasetModeChange={setAuditorDataset}
+              activeCheat={auditorCheat}
+              onActiveCheatChange={setAuditorCheat}
+              onVerifyLiveEnclave={async (offlineSigstore) => {
+                const { fetchAndVerifyLiveEnclaveAttestation } = await import("./lib/liveEnclaveClient");
+                return fetchAndVerifyLiveEnclaveAttestation(offlineSigstore);
+              }}
+            />
+          )}
+        </div>
+
+        <div
+          role="tabpanel"
+          aria-labelledby="tab-contractor"
+          hidden={activeTab !== "contractor"}
+          tabIndex={activeTab === "contractor" ? 0 : undefined}
+        >
+          {activeTab === "contractor" && <ContractorProofPage />}
         </div>
 
         <div
@@ -156,10 +231,11 @@ export function App() {
 
       <footer className="site-footer no-print">
         <div>
-          Veilroll · Hinkal BSC Mainnet Contract{" "}
+          Veilroll · Powered by Hinkal BSC Mainnet Pool{" "}
           <span className="mono">0x7cb60446d7635C68EDf1c568cac74A1f98c1Cfa4</span>
         </div>
         <div>
+          <a href="/pay">Live Pay (/pay)</a> · <a href="/offline.html">Air-Gapped Auditor (/offline.html)</a> ·{" "}
           <a href={REPO_URL} target="_blank" rel="noopener noreferrer" data-testid="repo-link">
             GitHub Repository
           </a>{" "}
@@ -167,7 +243,7 @@ export function App() {
           <a href={DEMO_VIDEO_URL} target="_blank" rel="noopener noreferrer" data-testid="demo-video-link-footer">
             Demo Video ↗
           </a>{" "}
-          · Static client build · Zero third-party scripts or CDNs · MIT License
+          · Zero backend servers · MIT License
         </div>
       </footer>
     </>

@@ -1,23 +1,106 @@
 import {
   CORE_TEST_SUMMARY,
   EVIDENCE_ITEMS,
+  LIVE_MAINNET_PROOF,
   MAINNET_DRY_RUN_PROOF,
   STRYKER_MUTATION_AUDIT,
 } from "../data/verifiedEvidence";
 
+const TEAM_MAINNET_TX_HASHES = new Set<string>(LIVE_MAINNET_PROOF.txs.map((t) => t.txHash.toLowerCase()));
+
+function originLabelForEvidence(item: (typeof EVIDENCE_ITEMS)[number]): { text: string; cls: string } {
+  if (item.kind === "tx") {
+    if (TEAM_MAINNET_TX_HASHES.has(item.ref.toLowerCase())) {
+      return { text: "TEAM-EXECUTED MAINNET", cls: "stamp-pass" };
+    }
+    return { text: "OBSERVED MAINNET FIXTURE", cls: "stamp-neutral" };
+  }
+  if (item.kind === "test") return { text: "LOCAL TEST SUITE", cls: "stamp-pass" };
+  if (item.kind === "proof") return { text: "VERIFIED PROOF", cls: "stamp-pass" };
+  return { text: item.kind.toUpperCase(), cls: "stamp-neutral" };
+}
+
 export function EvidenceAuditPage() {
   return (
     <div className="panel-inner">
-      {/* Top Verification Scorecard */}
+      {/* Mainnet Transaction Registry FIRST (6 Team-Executed Mainnet Txs vs 4-Tx Bundle Scope) */}
+      <section className="ledger-card" aria-labelledby="mainnet-registry-heading">
+        <div className="ledger-card-header">
+          <div>
+            <h2 id="mainnet-registry-heading" className="ledger-card-title">
+              Team-Executed BSC Mainnet Transactions (6 Txs · 4 Payment Paths)
+            </h2>
+            <p className="ledger-card-subtitle">
+              Explicitly separates the <strong>2026-12-18 4-tx Payroll AuditBundleV2</strong> (local Groth16{" "}
+              <span className="mono">generateProofRemotely: false</span>, full 1,363-leaf root checked at block{" "}
+              {LIVE_MAINNET_PROOF.rootCheckBlock.toLocaleString()}) from the{" "}
+              <strong>2026-12-24 2-tx Private Routing integration proof</strong> (<span className="mono">DepositOnChainUtxos</span>{" "}
+              + relayer-scheduled withdrawal, blocks 141,260,155–141,260,216).
+            </p>
+          </div>
+          <span className="stamp stamp-pass">6 REAL BSC MAINNET TXS</span>
+        </div>
+
+        <div tabIndex={0} role="region" aria-labelledby="mainnet-tx-table-caption" className="table-wrapper">
+          <table className="data-table">
+            <caption id="mainnet-tx-table-caption">
+              Verified Team-Executed BSC Mainnet Transactions (Separate Audit Scopes)
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Step &amp; Origin</th>
+                <th scope="col">Audit Scope</th>
+                <th scope="col" className="align-right">
+                  Block
+                </th>
+                <th scope="col">Transaction Hash</th>
+                <th scope="col">Exact Verified Detail</th>
+              </tr>
+            </thead>
+            <tbody>
+              {LIVE_MAINNET_PROOF.txs.map((t) => (
+                <tr key={t.txHash}>
+                  <th scope="row">
+                    <div>{t.step}</div>
+                    <span className="stamp stamp-pass" style={{ fontSize: "0.64rem", marginTop: "0.25rem" }}>
+                      {t.originBadge}
+                    </span>
+                  </th>
+                  <td data-label="Audit Scope" style={{ fontSize: "0.8rem" }}>
+                    {t.auditScope}
+                  </td>
+                  <td data-label="Block" className="mono align-right">
+                    {t.block.toLocaleString()}
+                  </td>
+                  <td data-label="Tx Hash" className="mono" style={{ fontSize: "0.78rem" }}>
+                    <a
+                      href={`https://bscscan.com/tx/${t.txHash}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: "var(--accent)" }}
+                    >
+                      {t.txHash.slice(0, 12)}…{t.txHash.slice(-8)} ↗
+                    </a>
+                  </td>
+                  <td data-label="Exact Detail" style={{ fontSize: "0.82rem" }}>
+                    {t.detail}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Verification Scorecard */}
       <section className="ledger-card" aria-labelledby="evidence-heading">
         <div className="ledger-card-header">
           <div>
-            <h2 id="evidence-heading" className="ledger-card-title">
-              Evidence Ledger &amp; Stryker Mutation Audit
-            </h2>
+            <h3 id="evidence-heading" className="ledger-card-title">
+              Automated Test Suite &amp; Stryker Mutation Audit
+            </h3>
             <p className="ledger-card-subtitle">
-              Every cryptographic proof, test suite, mainnet dry-run artifact, and on-chain BSC fixture indexed directly
-              from root <span className="mono">evidence.json</span>.
+              Every proof, test suite, and on-chain BSC fixture indexed directly from root <span className="mono">evidence.json</span>.
             </p>
           </div>
           <span className="stamp stamp-pass" data-testid="mutation-score-badge">
@@ -28,12 +111,12 @@ export function EvidenceAuditPage() {
         <div className="metric-grid">
           <div className="metric-box">
             <span className="metric-label">Backend Engine Tests</span>
-            <span className="metric-value">
-              {CORE_TEST_SUMMARY.backendTotal} / {CORE_TEST_SUMMARY.backendTotal}
+            <span className="metric-value" data-testid="backend-test-summary">
+              {CORE_TEST_SUMMARY.backendTotal} passed · {CORE_TEST_SUMMARY.failed} failed
             </span>
             <span className="metric-note">
               core {CORE_TEST_SUMMARY.coreTests} + audit {CORE_TEST_SUMMARY.auditTests} + runner{" "}
-              {CORE_TEST_SUMMARY.runnerTests} + mcp {CORE_TEST_SUMMARY.mcpTests}
+              {CORE_TEST_SUMMARY.runnerTests} + mcp {CORE_TEST_SUMMARY.mcpTests} ({CORE_TEST_SUMMARY.verifiedDate})
             </span>
           </div>
           <div className="metric-box">
@@ -45,18 +128,18 @@ export function EvidenceAuditPage() {
             </span>
           </div>
           <div className="metric-box">
-            <span className="metric-label">Mainnet Dry-Run Calldata</span>
-            <span className="metric-value">{MAINNET_DRY_RUN_PROOF.calldataBytes.toLocaleString()} bytes</span>
-            <span className="metric-note">
-              {MAINNET_DRY_RUN_PROOF.recomputedMatch} · {MAINNET_DRY_RUN_PROOF.commitmentSnippet}
-            </span>
-          </div>
-          <div className="metric-box">
             <span className="metric-label">Indexed Evidence Records</span>
             <span className="metric-value" data-testid="evidence-count">
               {EVIDENCE_ITEMS.length}
             </span>
-            <span className="metric-note">Exact 1:1 mirror of root evidence.json</span>
+            <span className="metric-note">1:1 mirror of root evidence.json</span>
+          </div>
+          <div className="metric-box">
+            <span className="metric-label">Unsigned Dry-Run Calldata</span>
+            <span className="metric-value">{MAINNET_DRY_RUN_PROOF.calldataBytes.toLocaleString()} bytes</span>
+            <span className="metric-note">
+              {MAINNET_DRY_RUN_PROOF.recomputedMatch} · {MAINNET_DRY_RUN_PROOF.commitmentSnippet}
+            </span>
           </div>
         </div>
       </section>
@@ -143,54 +226,7 @@ export function EvidenceAuditPage() {
         </div>
       </section>
 
-      {/* Mainnet Dry-Run Calldata Proof */}
-      <section className="ledger-card" aria-labelledby="dryrun-heading">
-        <div className="ledger-card-header">
-          <div>
-            <h3 id="dryrun-heading" className="ledger-card-title">
-              Mainnet Local-Proving Calldata Verification
-            </h3>
-            <p className="ledger-card-subtitle">
-              Built against BSC mainnet contract via <span className="mono">returnTxData: true</span> with an ephemeral
-              zero-balance wallet — nothing signed or broadcast.
-            </p>
-          </div>
-          <span className="stamp stamp-neutral">UNSIGNED DRY-RUN PROOF</span>
-        </div>
-
-        <div className="tri-check-box">
-          <div className="tri-row">
-            <span className="tri-label">Target Contract (BSC Chain 56)</span>
-            <span>{MAINNET_DRY_RUN_PROOF.contract}</span>
-          </div>
-          <div className="tri-row">
-            <span className="tri-label">Calldata Size &amp; Selector</span>
-            <span>{MAINNET_DRY_RUN_PROOF.calldataBytes.toLocaleString()} bytes — transact()</span>
-          </div>
-          <div className="tri-row">
-            <span className="tri-label">Decoded Amount &amp; Timestamp</span>
-            <span>
-              {MAINNET_DRY_RUN_PROOF.depositAmount} · timeStamp = {MAINNET_DRY_RUN_PROOF.timeStamp}
-            </span>
-          </div>
-          <div className="tri-row">
-            <span className="tri-label">Commitment Tri-Check</span>
-            <span>
-              calldata == decrypted note == recomputed Poseidon ({MAINNET_DRY_RUN_PROOF.commitmentSnippet},{" "}
-              {MAINNET_DRY_RUN_PROOF.recomputedMatch})
-            </span>
-          </div>
-          <div className="tri-row">
-            <span className="tri-label">Proving Mode &amp; Broadcast State</span>
-            <span>
-              {MAINNET_DRY_RUN_PROOF.provingMode} · signed={String(MAINNET_DRY_RUN_PROOF.signed)}, sent=
-              {String(MAINNET_DRY_RUN_PROOF.sent)}
-            </span>
-          </div>
-        </div>
-      </section>
-
-      {/* Complete Evidence List (1:1 mirror of root evidence.json) */}
+      {/* Complete Evidence List (1:1 mirror of root evidence.json with clear origin badges) */}
       <section className="ledger-card" aria-labelledby="evidence-list-heading">
         <div className="ledger-card-header">
           <div>
@@ -198,7 +234,7 @@ export function EvidenceAuditPage() {
               Verifiable Artifact Index (<span className="mono">evidence.json</span>)
             </h3>
             <p className="ledger-card-subtitle">
-              Every reference below maps either to a live BSC mainnet transaction hash or an existing repository path.
+              Team-executed mainnet transactions are labeled separately from observed public BSC mainnet fixtures.
             </p>
           </div>
           <span className="stamp stamp-neutral">{EVIDENCE_ITEMS.length} ITEMS</span>
@@ -215,7 +251,7 @@ export function EvidenceAuditPage() {
             <caption id="evidence-table-caption">Evidence Register (evidence.json)</caption>
             <thead>
               <tr>
-                <th scope="col">Kind</th>
+                <th scope="col">Origin / Kind</th>
                 <th scope="col">Chain</th>
                 <th scope="col">Reference (Hash / Repo Path)</th>
                 <th scope="col">What Was Verified</th>
@@ -223,44 +259,37 @@ export function EvidenceAuditPage() {
               </tr>
             </thead>
             <tbody>
-              {EVIDENCE_ITEMS.map((item, idx) => (
-                <tr key={`${item.kind}-${item.ref}-${idx}`}>
-                  <th scope="row">
-                    <span
-                      className={`stamp ${
-                        item.kind === "proof" || item.kind === "test"
-                          ? "stamp-pass"
-                          : item.kind === "audit"
-                            ? "stamp-neutral"
-                            : "stamp-warn"
-                      }`}
-                    >
-                      {item.kind}
-                    </span>
-                  </th>
-                  <td data-label="Chain" className="mono">
-                    {item.chain}
-                  </td>
-                  <td data-label="Reference" className="mono" style={{ wordBreak: "break-all", fontSize: "0.78rem" }}>
-                    {item.ref.startsWith("0x") ? (
-                      <a
-                        href={`https://bscscan.com/tx/${item.ref}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{ color: "var(--accent)" }}
-                      >
-                        {item.ref.slice(0, 14)}…{item.ref.slice(-10)}
-                      </a>
-                    ) : (
-                      item.ref
-                    )}
-                  </td>
-                  <td data-label="What Was Verified">{item.what}</td>
-                  <td data-label="Timestamp" className="mono" style={{ whiteSpace: "nowrap", fontSize: "0.78rem" }}>
-                    {item.at.replace("T", " ").replace("Z", " UTC")}
-                  </td>
-                </tr>
-              ))}
+              {EVIDENCE_ITEMS.map((item, idx) => {
+                const badge = originLabelForEvidence(item);
+                return (
+                  <tr key={`${item.kind}-${item.ref}-${idx}`}>
+                    <th scope="row">
+                      <span className={`stamp ${badge.cls}`}>{badge.text}</span>
+                    </th>
+                    <td data-label="Chain" className="mono">
+                      {item.chain}
+                    </td>
+                    <td data-label="Reference" className="mono" style={{ wordBreak: "break-all", fontSize: "0.78rem" }}>
+                      {item.ref.startsWith("0x") ? (
+                        <a
+                          href={`https://bscscan.com/tx/${item.ref}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ color: "var(--accent)" }}
+                        >
+                          {item.ref.slice(0, 14)}…{item.ref.slice(-10)}
+                        </a>
+                      ) : (
+                        item.ref
+                      )}
+                    </td>
+                    <td data-label="What Was Verified">{item.what}</td>
+                    <td data-label="Timestamp" className="mono" style={{ whiteSpace: "nowrap", fontSize: "0.78rem" }}>
+                      {item.at.replace("T", " ").replace("Z", " UTC")}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

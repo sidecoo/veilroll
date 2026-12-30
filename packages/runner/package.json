@@ -8,7 +8,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "dry-run:mainnet": "tsx scripts/dry-run-mainnet.ts",
-    "private-routing:mainnet": "tsx scripts/private-routing-mainnet.ts"
+    "private-routing:mainnet": "tsx scripts/private-routing-mainnet.ts",
+    "v6-batch-pr": "tsx src/run-v6-batch-pr.ts"
   },
   "dependencies": {
     "@hinkal/common": "0.4.2",

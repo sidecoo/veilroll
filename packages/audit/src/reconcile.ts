@@ -12,11 +12,23 @@ export type ReportStatus = "PASS" | "FAIL" | "UNVERIFIED" | "INCOMPLETE";
 export interface LineResult {
   seq: number;
   lineId: string;
+  parentLineId?: string;
   verdict: LineVerdict;
   reasons: string[];
   txHash?: string;
   /** Matched payment event: ERC-20 logIndex (public) or output commitment (private). */
   event?: { kind: "transfer"; logIndex: number } | { kind: "commitment"; commitment: string };
+}
+
+export interface ParentLineReconciliation {
+  parentLineId: string;
+  payee: string;
+  token: string;
+  childLineIds: string[];
+  expectedTotalWei: bigint;
+  paidTotalWei: bigint;
+  verdict: LineVerdict;
+  reasons: string[];
 }
 
 export interface TokenConservation {
@@ -98,6 +110,12 @@ export interface ReconcileInput {
   spendingPublicKey?: SpendingPublicKey;
   /** Escape hatch to allow notes without verified stealthAddress ownership (default: false — fail-closed). */
   allowUnverifiedStealth?: boolean;
+  /**
+   * Optional expected unsplit totals keyed by `parentLineId` (from `exportSplitManifestCsv`).
+   * When present (or when any manifest line carries `parentLineId`), `reconcile()` aggregates split
+   * legs per parent and fails closed if any parent's verified paid total diverges from expectedTotalWei.
+   */
+  expectedParentTotals?: Record<string, bigint>;
 }
 
 export interface ReconcileReport {
@@ -105,6 +123,8 @@ export interface ReconcileReport {
   reasons: string[];
   warnings: string[];
   lines: LineResult[];
+  /** Aggregated parent-line reconciliation when denomination-split child legs (`parentLineId`) are present. */
+  parentLineSummary?: ParentLineReconciliation[];
   conservation: TokenConservation[];
   nonPayroll: NonPayrollItem[];
   txs: { txHash: string; url: string; role: "deposit" | "spend" | "inflow"; problems: string[] }[];
@@ -138,12 +158,18 @@ export async function reconcile(input: ReconcileInput): Promise<ReconcileReport>
   const nonPayroll: NonPayrollItem[] = [];
   const txList: ReconcileReport["txs"] = [];
 
-  const finish = (status: ReportStatus, lines: LineResult[], conservation: TokenConservation[]): ReconcileReport => {
+  const finish = (
+    status: ReportStatus,
+    lines: LineResult[],
+    conservation: TokenConservation[],
+    parentLineSummary?: ParentLineReconciliation[],
+  ): ReconcileReport => {
     const body = {
       status,
       reasons,
       warnings,
       lines,
+      ...(parentLineSummary && parentLineSummary.length > 0 ? { parentLineSummary } : {}),
       conservation,
       nonPayroll,
       txs: txList,
@@ -603,7 +629,76 @@ export async function reconcile(input: ReconcileInput): Promise<ReconcileReport>
     conservation.push(c);
   }
 
+  // ---- 8. parentLineId aggregation for denomination-split manifests
+  const lineBySeq = new Map(sortedLines.map((l) => [l.seq, l]));
+  for (const r of results) {
+    const src = lineBySeq.get(r.seq);
+    if (src?.parentLineId) r.parentLineId = src.parentLineId;
+  }
+  const hasSplitParents = sortedLines.some((l) => Boolean(l.parentLineId)) || Boolean(input.expectedParentTotals && Object.keys(input.expectedParentTotals).length > 0);
+  let parentLineSummary: ParentLineReconciliation[] | undefined;
+  if (hasSplitParents) {
+    const groups = new Map<string, { payee: string; token: string; childLines: ManifestLine[]; childResults: LineResult[] }>();
+    for (const l of sortedLines) {
+      if (!l.parentLineId) continue;
+      const g = groups.get(l.parentLineId) ?? { payee: l.payee, token: l.token, childLines: [], childResults: [] };
+      g.childLines.push(l);
+      const res = results.find((r) => r.seq === l.seq);
+      if (res) g.childResults.push(res);
+      groups.set(l.parentLineId, g);
+    }
+    const allParentIds = new Set<string>([...groups.keys(), ...Object.keys(input.expectedParentTotals ?? {})]);
+    parentLineSummary = [];
+    for (const pid of [...allParentIds].sort()) {
+      const g = groups.get(pid);
+      const expectedTotalWei = input.expectedParentTotals?.[pid] ?? (g ? g.childLines.reduce((s, l) => s + l.amount, 0n) : 0n);
+      if (!g) {
+        const why = `parentLineId ${pid}: expected ${expectedTotalWei} wei but no split legs were present in manifest`;
+        fail(why);
+        parentLineSummary.push({
+          parentLineId: pid,
+          payee: "",
+          token: "",
+          childLineIds: [],
+          expectedTotalWei,
+          paidTotalWei: 0n,
+          verdict: "FAIL",
+          reasons: [why],
+        });
+        continue;
+      }
+      const paidTotalWei = g.childResults
+        .filter((r) => r.verdict === "PASS")
+        .reduce((s, r) => s + (g.childLines.find((l) => l.seq === r.seq)?.amount ?? 0n), 0n);
+      const pReasons: string[] = [];
+      for (const r of g.childResults) {
+        if (r.verdict !== "PASS") pReasons.push(`child ${r.lineId}: ${r.verdict} (${r.reasons.join("; ")})`);
+      }
+      if (paidTotalWei !== expectedTotalWei) {
+        const msg = `parentLineId ${pid}: verified split legs sum to ${paidTotalWei} wei, expected ${expectedTotalWei} wei`;
+        pReasons.push(msg);
+        fail(msg);
+      }
+      const verdict: LineVerdict =
+        pReasons.length === 0
+          ? "PASS"
+          : g.childResults.some((r) => r.verdict === "INCOMPLETE")
+            ? "INCOMPLETE"
+            : "FAIL";
+      parentLineSummary.push({
+        parentLineId: pid,
+        payee: g.payee,
+        token: g.token,
+        childLineIds: g.childLines.map((l) => l.lineId),
+        expectedTotalWei,
+        paidTotalWei,
+        verdict,
+        reasons: pReasons,
+      });
+    }
+  }
+
   for (const r of results) if (r.verdict === "FAIL") fail(`line ${r.seq} (${r.lineId}): ${r.reasons.join("; ")}`);
   const status: ReportStatus = reasons.length > 0 ? "FAIL" : results.some((r) => r.verdict === "UNVERIFIED_RECIPIENT") ? "UNVERIFIED" : "PASS";
-  return finish(status, results, conservation);
+  return finish(status, results, conservation, parentLineSummary);
 }

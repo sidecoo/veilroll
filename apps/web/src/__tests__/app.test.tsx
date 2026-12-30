@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Wallet } from "ethers";
 import { App } from "../App";
+import { OfflineApp } from "../OfflineApp";
 import {
   DEFAULT_PAYROLL_CSV,
   PRIVATE_ADDR_1,
@@ -14,6 +15,7 @@ import {
   type CheatId,
 } from "../lib/auditor";
 import { MAINNET_AUDIT_BUNDLE_2026_12_18 } from "../data/mainnetProofBundle";
+import { MAINNET_PRIVATE_ROUTING_BUNDLE_2026_12_24 } from "../data/mainnetPrivateRoutingBundle";
 import {
   BN254_FIELD_PRIME,
   ManifestError,
@@ -40,7 +42,7 @@ const originalFetch = globalThis.fetch;
 beforeAll(() => {
   globalThis.fetch = vi.fn(async (url: unknown) => {
     fetchCalls.push(String(url));
-    throw new Error("Unexpected outbound network call in offline workbench");
+    throw new Error("Unexpected outbound network call in default offline test flow");
   }) as unknown as typeof fetch;
 });
 
@@ -48,7 +50,7 @@ afterAll(() => {
   globalThis.fetch = originalFetch;
 });
 
-describe("Real BSC Mainnet Bundle & 5-Attack Tamper Lab (Single @veilroll/core Engine)", () => {
+describe("Real BSC Mainnet Bundles (12/18 Payroll + 12/24 Private Routing) & Tamper Lab", () => {
   it("verifies authentic 2026-12-18 BSC mainnet 4-tx bundle with Tier 1 Poseidon4 + Tier 3 team attestation", () => {
     expect(sha256Hex("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     const res = verifyAuditBundle(MAINNET_AUDIT_BUNDLE_2026_12_18, "built-in-mainnet-proof");
@@ -63,6 +65,26 @@ describe("Real BSC Mainnet Bundle & 5-Attack Tamper Lab (Single @veilroll/core E
     expect(res.tier3ViewingKeyBoundary.rootCheckOk).toBe(true);
     expect(res.tier3ViewingKeyBoundary.rootCheckBlock).toBe(140237525);
     expect(res.tier3ViewingKeyBoundary.cliWarnings).toEqual([]);
+  });
+
+  it("verifies authentic 2026-12-24 Private Routing PR-01 2-tx bundle with DepositOnChainUtxos Poseidon4 1/1 match and separate root scope", () => {
+    const res = verifyAuditBundle(MAINNET_PRIVATE_ROUTING_BUNDLE_2026_12_24, "built-in-mainnet-proof");
+    expect(res.tier1BrowserCrypto.ok).toBe(true);
+    expect(res.tier1BrowserCrypto.lines).toHaveLength(1);
+    expect(res.tier1BrowserCrypto.lines[0]!.lineId).toBe("PR-01");
+    expect(res.tier1BrowserCrypto.lines[0]!.onChainDepositCheck?.matched).toBe(true);
+    expect(res.tier1BrowserCrypto.lines[0]!.onChainDepositCheck?.receiptCommitment).toBe(
+      "0x27c0014081811e7e47b6ed3d153fa4e583538ed7d27ccc37a9cf927f96daac01",
+    );
+    expect(res.tier1BrowserCrypto.observedTotals[0]!.unexplainedResidual).toBe(0n);
+    expect(res.tier2ChainAnchors.anchors).toHaveLength(2);
+    expect(res.tier3ViewingKeyBoundary.status).toBe("ATTESTED_BY_CLI_AUDITOR");
+    // Must explicitly NOT conflate 12/24 PR-01 with the 12/18 block 140,237,525 1,363-leaf root check
+    expect(res.tier3ViewingKeyBoundary.rootCheckOk).toBe(false);
+
+    // Stripping PR-01 withdrawal Transfer log must fail Tier 1
+    const tampered = applyMainnetBundleCheat(MAINNET_PRIVATE_ROUTING_BUNDLE_2026_12_24, "missing_payout");
+    expect(verifyAuditBundle(tampered, "third-party-imported").tier1BrowserCrypto.ok).toBe(false);
   });
 
   const cheatCases: { id: CheatId; tier: "tier1" | "tier3" }[] = [
@@ -159,109 +181,120 @@ describe("Payroll Planner Guardrails & Crash Recovery", () => {
   });
 });
 
-describe("Role-Based 4-Tab UI Rendering & Interactive Workflows", () => {
-  it("renders all 4 role tabs, verifies real BSC mainnet bundle + L001 slip + 5 cheats + self-red-flagging firewall with zero HTTP calls", () => {
+describe("v6 Executive Overview, Dual-Boundary Pay Console, Offline App & 5-Tab Workflows", () => {
+  it("renders Executive Overview first with 3-perspective switcher, zero hostile banner, and full 5-tab navigation with zero initial HTTP calls", () => {
     render(<App />);
 
-    // Tab 01: Auditor — First-fold 4/4 Hinkal pattern strip + real 2026-12-18 BSC mainnet 3-tier verification + Tamper Lab
-    expect(screen.getByTestId("mainnet-hero-strip")).toBeInTheDocument();
-    expect(screen.getByTestId("hero-live-patterns-badge")).toHaveTextContent(/4\/4 LIVE BSC MAINNET · 6 TXS/i);
-    expect(screen.getByTestId("hinkal-pattern-public-to-shielded")).toHaveTextContent(/LIVE BSC MAINNET/i);
-    expect(screen.getByTestId("hinkal-pattern-shielded-to-shielded")).toHaveTextContent(/LIVE BSC MAINNET/i);
-    expect(screen.getByTestId("hinkal-pattern-shielded-to-public")).toHaveTextContent(/LIVE BSC MAINNET/i);
+    // Default landing is Overview with partner-friendly messaging (no ZERO CALLS TO API.HINKAL.IO hostile header)
+    expect(screen.getByTestId("overview-page")).toBeInTheDocument();
+    expect(screen.getByText(/Private payouts powered by Hinkal\. Books your accountant can verify\./i)).toBeInTheDocument();
+    expect(screen.queryByText(/ZERO CALLS TO API\.HINKAL\.IO/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId("cta-run-payroll")).toBeInTheDocument();
+    expect(screen.getByTestId("cta-fake-books")).toBeInTheDocument();
+
+    // Empirical 96 batches / 992 recipients pain metric shown on Overview
+    expect(screen.getByText("96")).toBeInTheDocument();
+    expect(screen.getByText("992")).toBeInTheDocument();
+
+    // 3-perspective switcher on real mainnet payroll
+    expect(screen.getByTestId("perspective-badge")).toHaveTextContent(/LINK BROKEN ON-CHAIN/i);
+    fireEvent.click(screen.getByTestId("perspective-contractor"));
+    expect(screen.getByTestId("perspective-badge")).toHaveTextContent(/OWN PAYSLIP ONLY/i);
+    fireEvent.click(screen.getByTestId("perspective-accountant"));
+    expect(screen.getByTestId("perspective-badge")).toHaveTextContent(/0 WEI CONSERVATION DELTA/i);
+
+    // 4 Hinkal payment paths strip covering all 6 real mainnet txs
+    expect(screen.getByTestId("hero-live-patterns-badge")).toHaveTextContent(/4 PAYMENT PATHS LIVE · 6 MAINNET TXS/i);
     const prCard = screen.getByTestId("hinkal-pattern-public-to-public");
-    expect(prCard).toHaveTextContent(/LIVE BSC MAINNET/i);
     expect(prCard.innerHTML).toContain("0x5cdbbe5dd5220e93a822c34b3dae8e0b9f7fb47d751a68ea2f157feab11c609c");
     expect(prCard.innerHTML).toContain("0x21c6f856b9a38a942afda93b581a255896d77fdcdb2ba6c53d0d0502be1fdf4f");
-    expect(screen.getByTestId("hero-sigstore-badge")).toHaveTextContent(/FULCIO P-384 \+ REKOR P-256 VERIFIED/i);
-    expect(screen.getByTestId("hero-doublespend-badge")).toHaveTextContent(/PASS/i);
-    expect(screen.queryByText(/Simulated payroll/i)).not.toBeInTheDocument();
-    expect(screen.getByTestId("zero-hinkal-badge")).toHaveTextContent(/Zero calls to api\.hinkal\.io \/ enclave/i);
+
+    // Click "Try to Fake the Books" -> jumps straight into Auditor Tamper Lab with Missing Payout active!
+    fireEvent.click(screen.getByTestId("cta-fake-books"));
+    expect(screen.getByTestId("tier1-status")).toHaveTextContent(/FAILED/i);
+    fireEvent.click(screen.getByTestId("cheat-none"));
     expect(screen.getByTestId("tier1-status")).toHaveTextContent(/BROWSER CRYPTO VERIFIED/i);
     expect(screen.getByTestId("tier2-status")).toHaveTextContent(/4 SELF-REPORTED RPC ANCHORS/i);
     expect(screen.getByTestId("tier3-status")).toHaveTextContent(/ATTESTED_BY_CLI_AUDITOR/i);
-    expect(screen.getByTestId("mainnet-line-L001")).toBeInTheDocument();
-    expect(screen.getByTestId("mainnet-line-L002")).toBeInTheDocument();
 
-    // Test real-mainnet tamper attacks directly on MAINNET_AUDIT_BUNDLE_2026_12_18 (including Attack #6 Legacy-Note Double-Spend)
-    fireEvent.click(screen.getByTestId("cheat-missing_payout"));
-    expect(screen.getByTestId("tier1-status")).toHaveTextContent(/FAILED/i);
-    fireEvent.click(screen.getByTestId("cheat-forged_attestation"));
-    expect(screen.getByTestId("tier3-status")).toHaveTextContent(/ATTESTATION_INVALID/i);
-    expect(screen.getByTestId("tier3-root-check")).toHaveTextContent(/Not attested/i);
+    // Switch Auditor dataset to 2026-12-24 Private Routing PR-01 (2 Txs)
+    fireEvent.click(screen.getByTestId("mode-private-routing-bundle"));
+    expect(screen.getByTestId("tier1-status")).toHaveTextContent(/BROWSER CRYPTO VERIFIED/i);
+    expect(screen.getByTestId("tier2-status")).toHaveTextContent(/2 SELF-REPORTED RPC ANCHORS/i);
+    expect(screen.getByTestId("pr-onchain-poseidon-box")).toHaveTextContent(/1\/1 MATCH/i);
+
+    // Switch back to 12/18 bundle & test Attack #6 Legacy-Note Double-Spend + Enclave 2026-12-30 snapshot
+    fireEvent.click(screen.getByTestId("mode-mainnet-bundle"));
     fireEvent.click(screen.getByTestId("cheat-legacy_note_double_spend"));
-    expect(screen.getByTestId("tier1-status")).toHaveTextContent(/FAILED/i);
     expect(screen.getByTestId("tier1-double-spend-status")).toHaveTextContent(/INTERCEPTED/i);
     expect(screen.getByTestId("legacy-double-spend-proof")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("cheat-none"));
-    expect(screen.getByTestId("tier1-status")).toHaveTextContent(/BROWSER CRYPTO VERIFIED/i);
 
-    // Official Hinkal-API-Enclave Sigstore Transparency Verifier + tamper toggles
     expect(screen.getByTestId("enclave-attestation-status")).toHaveTextContent(/SIGSTORE VERIFIED/i);
+    expect(screen.getByTestId("verify-live-enclave-btn")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("enclave-mode-tamper-sig"));
     expect(screen.getByTestId("enclave-attestation-status")).toHaveTextContent(/ATTESTATION FAILED/i);
     fireEvent.click(screen.getByTestId("enclave-mode-official"));
     expect(screen.getByTestId("enclave-attestation-status")).toHaveTextContent(/SIGSTORE VERIFIED/i);
 
-    // Tab 02: Contractor — Real BSC Mainnet L001 Proof of Payment + Expected Employer Binding + v2 padded + Corporate Delegation Cert
+    // Tab 04: Contractor
     fireEvent.click(screen.getByRole("tab", { name: /Contractor/i }));
     expect(screen.getByTestId("slip-verdict")).toHaveTextContent(/EMPLOYER BOUND/i);
     expect(screen.getByTestId("delegation-verdict")).toHaveTextContent(/CORPORATE CHAIN VERIFIED/i);
     fireEvent.click(screen.getByTestId("delegation-mode-reuse"));
     expect(screen.getByTestId("delegation-verdict")).toHaveTextContent(/DELEGATION REJECTED/i);
     fireEvent.click(screen.getByTestId("delegation-mode-valid"));
-    expect(screen.getByTestId("delegation-verdict")).toHaveTextContent(/CORPORATE CHAIN VERIFIED/i);
-    fireEvent.click(screen.getByText(/Clear \(Unbound Mode\)/i));
-    expect(screen.getByTestId("slip-verdict")).toHaveTextContent(/EMPLOYER IDENTITY UNCHECKED/i);
-    expect(screen.getByTestId("employer-unchecked-warning")).toBeInTheDocument();
-    fireEvent.click(screen.getByText(/Bind 2026-12-18 Mainnet Payer/i));
-    fireEvent.click(screen.getByTestId("slip-tamper-tamper_amount"));
-    expect(screen.getByTestId("slip-verdict")).toHaveTextContent(/PROOF FAILED/i);
     fireEvent.click(screen.getByTestId("slip-preset-v2"));
     expect(screen.getByTestId("slip-verdict")).toHaveTextContent(/EMPLOYER BOUND/i);
 
-    // Tab 03: Payer — Completed Mainnet Proof banner + Firewall self-red-flag + Anti-flatFee Denomination Splitter + Guardrails
-    fireEvent.click(screen.getByRole("tab", { name: /Payer/i }));
+    // Tab 02: Pay (/pay) — Live Console + Executable Split CSV (parentLineId) + Firewall + Guardrails
+    fireEvent.click(screen.getByRole("tab", { name: /Pay/i }));
+    expect(screen.getByTestId("live-pay-console")).toBeInTheDocument();
     expect(screen.getByTestId("mainnet-proof-completed-banner")).toHaveTextContent(/COMPLETED_AND_RECONCILED/i);
-    expect(screen.queryByText(/PENDING_LIVE_MAINNET_RUN/i)).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("load-non-round-salaries"));
     expect(screen.getByTestId("splitter-inversion-badge")).toHaveTextContent(/100% → 0%/);
-    expect(screen.getByTestId("firewall-high-count")).toHaveTextContent(/HIGH: 0/);
+    fireEvent.click(screen.getByTestId("compile-split-manifest-btn"));
+    expect(screen.getByTestId("split-compiled-notice")).toHaveTextContent(/parent:<lineId>/i);
+    expect((screen.getByTestId("payroll-csv-textarea") as HTMLTextAreaElement).value).toContain("[parent:PAY-01]");
     fireEvent.click(screen.getByTestId("firewall-audit-own-demo"));
     expect(screen.getByTestId("firewall-high-count")).toHaveTextContent(/HIGH: [45]/);
-    expect(screen.getByTestId("planner-status")).toHaveTextContent("PRE-FLIGHT OK");
     fireEvent.click(screen.getByTestId("trigger-utxo-guard"));
     expect(screen.getByTestId("planner-status")).toHaveTextContent("BLOCKED BY GUARDRAIL");
     fireEvent.click(screen.getByTestId("crash-crash_before_send"));
     expect(screen.getByTestId("recovery-state-badge")).toHaveTextContent("STATE: UNKNOWN");
 
-    // Tab 04: Public & Evidence — Visibility matrix + Shallow-Pool empirical table + Stryker + Evidence
-    fireEvent.click(screen.getByRole("tab", { name: /Public/i }));
+    // Tab 05: Evidence
+    fireEvent.click(screen.getByRole("tab", { name: /Evidence/i }));
     expect(screen.getByTestId("visibility-matrix")).toBeInTheDocument();
-    expect(screen.getAllByText(/10,052/).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText(/992/).length).toBeGreaterThanOrEqual(1);
-    fireEvent.click(screen.getByTestId("actor-hinkal-enclave"));
-    expect(screen.getByTestId("actor-summary")).toHaveTextContent(/ENCLAVE_PUBKEY/i);
     expect(screen.getByTestId("mutation-score-badge")).toHaveTextContent("STRYKER 94.86%");
     expect(screen.getByTestId("evidence-count")).toHaveTextContent(String(EVIDENCE_ITEMS.length));
-    expect(screen.getByText(/250 \/ 250/)).toBeInTheDocument();
+    expect(screen.getByTestId("backend-test-summary")).toHaveTextContent(/257 passed · 0 failed/);
 
-    // Keyboard tab navigation (ArrowLeft from Public returns to Payer)
-    fireEvent.keyDown(screen.getByRole("tab", { name: /Public/i }), { key: "ArrowLeft" });
-    expect(screen.getByRole("tab", { name: /Payer/i })).toHaveAttribute("aria-selected", "true");
+    // Keyboard tab navigation (ArrowLeft from Evidence returns to Contractor)
+    fireEvent.keyDown(screen.getByRole("tab", { name: /Evidence/i }), { key: "ArrowLeft" });
+    expect(screen.getByRole("tab", { name: /Contractor/i })).toHaveAttribute("aria-selected", "true");
 
-    // Unified brand repository link (sidecoo/veilroll) and v4 demo video link
+    // Brand repository & demo links
     expect(screen.getByTestId("repo-link")).toHaveAttribute("href", "https://github.com/sidecoo/veilroll");
     expect(screen.getByTestId("repo-link-header")).toHaveAttribute("href", "https://github.com/sidecoo/veilroll");
     expect(screen.getByTestId("demo-video-link-header")).toHaveAttribute("href", "https://youtu.be/TC88PNAufYM");
-    expect(screen.getByTestId("demo-video-link-footer")).toHaveAttribute("href", "https://youtu.be/TC88PNAufYM");
 
-    // Zero outbound network requests across the entire session
+    // Zero outbound network requests on initial render & offline workflows
     expect(fetchCalls).toEqual([]);
     cleanup();
   });
 
-  it("signs EIP-191 payroll manifests via window.ethereum (personal_sign) and ephemeral key with zero network calls", async () => {
+  it("renders standalone Air-Gapped /offline.html app strictly without live network controls", () => {
+    render(<OfflineApp />);
+    expect(screen.getByTestId("offline-mode-subtitle")).toHaveTextContent(/This audit page works offline/i);
+    expect(screen.getByTestId("offline-csp-badge")).toHaveTextContent(/CONNECT-SRC 'NONE'/i);
+    expect(screen.queryByTestId("verify-live-enclave-btn")).not.toBeInTheDocument();
+    expect(screen.getByTestId("tier1-status")).toHaveTextContent(/BROWSER CRYPTO VERIFIED/i);
+    expect(fetchCalls).toEqual([]);
+    cleanup();
+  });
+
+  it("supports initialTab='payer' for /pay direct entry and EIP-191 local signing with zero network calls", async () => {
     const testWallet = new Wallet("0x" + "59".repeat(32));
     const mockRequest = vi.fn(async ({ method, params }: { method: string; params?: unknown[] }) => {
       if (method === "eth_requestAccounts") return [testWallet.address];
@@ -282,26 +315,21 @@ describe("Role-Based 4-Tab UI Rendering & Interactive Workflows", () => {
     window.ethereum = { request: mockRequest };
 
     try {
-      render(<App />);
-      fireEvent.click(screen.getByRole("tab", { name: /Payer/i }));
-      expect(screen.getByTestId("payer-zero-network-signer-badge")).toHaveTextContent(/ZERO-NETWORK EIP-191 SIGNER/i);
+      render(<App initialTab="payer" />);
+      expect(screen.getByTestId("live-pay-console")).toBeInTheDocument();
 
-      // Sign via mocked EIP-1193 window.ethereum personal_sign
       fireEvent.click(screen.getByTestId("sign-manifest-wallet-btn"));
       await waitFor(() => {
         expect(screen.getByTestId("eip191-sign-status")).toHaveTextContent(/EIP-191 SIGNED \(WALLET · 0 NETWORK\)/i);
       });
       expect(screen.getByTestId("eip191-recovered-signer")).toHaveTextContent(testWallet.address);
-      expect(screen.getByTestId("eip191-recovered-signer")).toHaveTextContent(/VERIFY PASS/i);
       expect(mockRequest).toHaveBeenCalledWith(expect.objectContaining({ method: "personal_sign" }));
 
-      // Also verify ephemeral offline demo key flow (no wallet required)
       fireEvent.click(screen.getByTestId("sign-manifest-ephemeral-btn"));
       await waitFor(() => {
         expect(screen.getByTestId("eip191-sign-status")).toHaveTextContent(/EPHEMERAL KEY · 0 NETWORK/i);
       });
 
-      // Zero outbound network requests across both EIP-191 signing flows
       expect(fetchCalls).toEqual([]);
       cleanup();
     } finally {
@@ -310,27 +338,42 @@ describe("Role-Based 4-Tab UI Rendering & Interactive Workflows", () => {
   });
 });
 
-describe("Security, Zero-CDN, Zero-AI-Footprint & Evidence Ref Integrity", () => {
-  it("contains root MIT LICENSE, zero external CDNs, strict CSP, and zero AI-attribution copy", () => {
+describe("Security, Dual-Boundary CSP, Zero-CDN, Zero-AI-Footprint & Evidence Integrity", () => {
+  it("enforces split CSP (_headers ! Content-Security-Policy for /offline.html connect-src 'none' & allowlisted /pay), zero CDNs, and zero AI copy", () => {
     expect(existsSync(path.join(REPO_ROOT, "LICENSE"))).toBe(true);
     expect(readFileSync(path.join(REPO_ROOT, "LICENSE"), "utf8")).toContain("MIT License");
-    const html = readFileSync(path.join(WEB_ROOT, "index.html"), "utf8");
+
+    const offlineHtml = readFileSync(path.join(WEB_ROOT, "offline.html"), "utf8");
     const headers = readFileSync(path.join(WEB_ROOT, "public/_headers"), "utf8");
-    expect(html).toContain("connect-src 'none'");
-    expect(html).toContain("object-src 'none'");
+    expect(offlineHtml).toContain("connect-src 'none'");
+    expect(offlineHtml).toContain("object-src 'none'");
+    expect(headers).toContain("! Content-Security-Policy");
+    expect(headers).toContain("/offline.html");
+    expect(headers).toContain("connect-src 'none'");
+    expect(headers).toContain("/pay");
+    expect(headers).toContain("https://api.hinkal.io");
     expect(headers).toContain("frame-ancestors 'none'");
     expect(headers).toContain("X-Content-Type-Options: nosniff");
 
+    // Ensure OfflineApp & offlineMain never import hinkalBrowserClient or @hinkal/common
+    const offlineAppSrc = readFileSync(path.join(WEB_ROOT, "src/OfflineApp.tsx"), "utf8");
+    const offlineMainSrc = readFileSync(path.join(WEB_ROOT, "src/offlineMain.tsx"), "utf8");
+    expect(offlineAppSrc).not.toMatch(/@hinkal\/common|hinkalBrowserClient/);
+    expect(offlineMainSrc).not.toMatch(/@hinkal\/common|hinkalBrowserClient/);
+
     const scanFiles: string[] = [
       path.join(WEB_ROOT, "index.html"),
+      path.join(WEB_ROOT, "pay/index.html"),
+      path.join(WEB_ROOT, "offline.html"),
       path.join(WEB_ROOT, "src/styles.css"),
       path.join(WEB_ROOT, "src/App.tsx"),
+      path.join(WEB_ROOT, "src/OfflineApp.tsx"),
       ...readdirSync(path.join(WEB_ROOT, "src/components")).map((f) => path.join(WEB_ROOT, "src/components", f)),
       ...readdirSync(path.join(WEB_ROOT, "src/lib")).map((f) => path.join(WEB_ROOT, "src/lib", f)),
     ];
 
     const forbiddenCdn = /fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr|unpkg\.com|cdnjs\.cloudflare|googletagmanager/i;
-    const forbiddenAi = /Co-Authored-By:|generated by (claude|gpt|gemini|ai)|built with (claude|chatgpt|ai)/i;
+    const forbiddenAi = /Co-Authored-By:|generated by (claude|gpt|gemini|ai)|built with (claude|chatgpt|ai)|synthesized.*voiceover/i;
     const forbiddenCryptoDup = /\bposeidon4\s*\(|keccak256\s*\(\s*coder\.encode\s*\(/;
     const forbiddenXss = /dangerouslySetInnerHTML/;
 

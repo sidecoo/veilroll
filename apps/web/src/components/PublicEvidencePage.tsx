@@ -5,52 +5,53 @@ import { EvidenceAuditPage } from "./EvidenceAuditPage";
 export function PublicEvidencePage() {
   return (
     <div className="panel-inner">
-      {/* Architecture Boundary: Why Strict connect-src 'none' + Zero-Secret MCP */}
+      {/* Architecture Boundary: Dual-Boundary CSP + Zero-Secret Companion MCP */}
       <section className="ledger-card" aria-labelledby="arch-boundary-heading">
         <div className="ledger-card-header">
           <div>
             <h2 id="arch-boundary-heading" className="ledger-card-title">
-              Public Perspective, Architecture Isolation &amp; Empirical Evidence
+              Dual-Boundary Architecture, Visibility Matrix &amp; Mainnet Evidence
             </h2>
             <p className="ledger-card-subtitle">
-              What a public BSC observer can and cannot see — plus why Veilroll keeps the browser strictly air-gapped (
-              <span className="mono">connect-src &apos;none&apos;</span>) and keeps <span className="mono">@veilroll/mcp</span>{" "}
-              strictly zero-secret.
+              Veilroll separates live payroll execution (<span className="mono">/</span> &amp; <span className="mono">/pay</span>)
+              from air-gapped offline auditing (<span className="mono">/offline.html</span> with strict{" "}
+              <span className="mono">connect-src &apos;none&apos;</span>) so treasuries get one-click Hinkal payouts and
+              accountants keep viewing material completely off the wire.
             </p>
           </div>
-          <span className="stamp stamp-pass">AIR-GAPPED BROWSER + ZERO-SECRET MCP</span>
+          <span className="stamp stamp-pass">DUAL-BOUNDARY CSP + ZERO-SECRET MCP</span>
         </div>
 
         <div className="split-grid">
           <div className="notice">
-            <strong>Why Zero Outbound Browser Requests (Strict CSP):</strong> Apps that query BSC RPCs or{" "}
-            <span className="mono">api.hinkal.io</span> directly from the browser expose the auditor&apos;s IP address and
-            query patterns to third-party RPC/enclave operators. Veilroll enforces{" "}
-            <span className="mono">connect-src &apos;none&apos;</span> in <span className="mono">_headers</span> so sensitive
-            manifests and contractor slips never leave the device; dual-RPC scanning runs exclusively in the local CLI (
-            <span className="mono">npm run audit:live</span>, optional <span className="mono">HTTPS_PROXY</span>).
+            <strong>Dual-Boundary Security Model:</strong> On <span className="mono">/</span> and{" "}
+            <span className="mono">/pay</span>, an explicit allowlist CSP permits only Hinkal endpoints and public BSC RPCs
+            (lazy-loading <span className="mono">@hinkal/common@0.4.2</span> on demand). On{" "}
+            <span className="mono">/offline.html</span>, both HTTP <span className="mono">_headers</span> and HTML{" "}
+            <span className="mono">&lt;meta&gt;</span> enforce <span className="mono">connect-src &apos;none&apos;</span> so
+            accountants can verify manifests and payslips offline without ever uploading a viewing key to any web backend.
           </div>
           <div className="notice">
-            <strong>Why Zero-Secret Offline MCP (<span className="mono">@veilroll/mcp</span>):</strong> Official{" "}
-            <span className="mono">@hinkal/mcp@0.0.8</span> uses a server-side custodial wallet, and hot-wallet agent MCPs store
-            spending keys in plaintext environment variables. <span className="mono">@veilroll/mcp</span> exposes 5 purely
-            offline tools (<span className="mono">veilroll_verify_bundle</span>,{" "}
+            <strong>Companion Zero-Secret Offline MCP (<span className="mono">@veilroll/mcp</span>):</strong> Complements{" "}
+            <span className="mono">@hinkal/mcp@0.0.8</span> with a purely offline policy &amp; verification gateway exposing 5
+            content-only tools (<span className="mono">veilroll_verify_bundle</span>,{" "}
             <span className="mono">veilroll_verify_payslip</span>, <span className="mono">veilroll_plan_payroll</span>,{" "}
-            <span className="mono">veilroll_guard_hinkal_mcp_call</span> for{" "}
-            <span className="mono">@hinkal/mcp@0.0.8</span> policy/flatFee gating, and{" "}
-            <span className="mono">veilroll_verify_attestation_and_delegation</span>) with{" "}
-            <strong>0 secrets, 0 file I/O, and 0 network calls</strong> (enforced by esbuild dependency-graph &amp; runtime
-            network-blocking tests).
+            <span className="mono">veilroll_guard_hinkal_mcp_call</span>, and{" "}
+            <span className="mono">veilroll_verify_attestation_and_delegation</span>) — enforcing budget caps, 6-UTXO limits,
+            and prompt-injection quarantine with <strong>0 secrets, 0 file I/O, and 0 network calls</strong>.
           </div>
         </div>
       </section>
 
-      {/* Empirical BSC Hinkal Shallow-Pool Linkability Study */}
+      <EvidenceAuditPage />
+      <VisibilityExplorer />
+
+      {/* Empirical BSC Hinkal Shallow-Pool Study */}
       <section className="ledger-card" aria-labelledby="shallow-pool-heading">
         <div className="ledger-card-header">
           <div>
             <h3 id="shallow-pool-heading" className="ledger-card-title">
-              Empirical BSC Hinkal Shallow-Pool Linkability Study
+              Empirical BSC Hinkal Pool Activity &amp; Timing Guidance
             </h3>
             <p className="ledger-card-subtitle">
               Measured from our local BSC mainnet Hinkal event archive (blocks{" "}
@@ -61,13 +62,13 @@ export function PublicEvidencePage() {
               {BSC_SHALLOW_POOL_EMPIRICAL.avgLeavesPerDay} leaves/day).
             </p>
           </div>
-          <span className="stamp stamp-warn">EMPIRICAL MAINNET DATA</span>
+          <span className="stamp stamp-warn">EMPIRICAL MAINNET SAMPLE</span>
         </div>
 
         <div tabIndex={0} role="region" aria-labelledby="shallow-table-caption" className="table-wrapper">
           <table className="data-table">
             <caption id="shallow-table-caption">
-              Candidate Deposit Set Size Preceding Each Spend on BSC Mainnet Hinkal Pool
+              Candidate Deposit Observations Preceding Each Spend on BSC Mainnet Hinkal Pool (Sample Window Only)
             </caption>
             <thead>
               <tr>
@@ -76,13 +77,13 @@ export function PublicEvidencePage() {
                   BSC Blocks (~0.45s/blk)
                 </th>
                 <th scope="col" className="align-right">
-                  Spends with &le; 3 Candidate Deposits
+                  Spends with &le; 3 In-Window Deposits
                 </th>
                 <th scope="col" className="align-right">
-                  Median Candidates
+                  Median In-Window
                 </th>
                 <th scope="col" className="align-right">
-                  P90 Candidates
+                  P90 In-Window
                 </th>
                 <th scope="col" className="align-right">
                   0-Candidate Spends (n=32)
@@ -96,7 +97,7 @@ export function PublicEvidencePage() {
                   <td data-label="BSC Blocks" className="mono align-right">
                     {w.blocks.toLocaleString()}
                   </td>
-                  <td data-label="<=3 Candidates" className="mono align-right">
+                  <td data-label="<=3 In-Window" className="mono align-right">
                     <strong>{w.pctLe3Candidates.toFixed(1)}%</strong>
                   </td>
                   <td data-label="Median" className="mono align-right">
@@ -114,26 +115,24 @@ export function PublicEvidencePage() {
           </table>
         </div>
         <p style={{ margin: "0.75rem 0 0", fontSize: "0.82rem", color: "var(--ink-secondary)" }}>
-          <strong>Methodology &amp; Zero-Candidate Disclosure:</strong> {BSC_SHALLOW_POOL_EMPIRICAL.sampleMethodologyNote}{" "}
-          {BSC_SHALLOW_POOL_EMPIRICAL.spendsWithin1hOfDepositPct}% of observed spends occurred within 1 hour of a preceding deposit
-          (min delay: {BSC_SHALLOW_POOL_EMPIRICAL.nearestDepositToSpendMinBlocks} blocks ≈ 6 s).
+          <strong>Methodology &amp; Scope Note:</strong> {BSC_SHALLOW_POOL_EMPIRICAL.sampleMethodologyNote} In-window candidate
+          counts are an observational sample (not an exact anonymity-set probability).{" "}
+          {BSC_SHALLOW_POOL_EMPIRICAL.spendsWithin1hOfDepositPct}% of observed spends occurred within 1 hour of a preceding
+          deposit (min delay: {BSC_SHALLOW_POOL_EMPIRICAL.nearestDepositToSpendMinBlocks} blocks ≈ 6 s).
         </p>
         <div className="notice notice-warn" style={{ marginBlockStart: "0.75rem" }}>
-          <strong>Self-Demonstrated Mainnet Fee Inversion (Our Own Live L001 Tx):</strong> On BSC mainnet, Hinkal sets{" "}
-          <span className="mono">variableRate = 0</span> and embeds its 25 bps surcharge inside the public{" "}
-          <span className="mono">flatFee</span>. On our own live proof, private transfer <span className="mono">L001</span> (
+          <strong>Empirical Fee-Delta Observation (Our Live L001 Tx):</strong> On BSC mainnet, private transfer{" "}
+          <span className="mono">L001</span> (
           <a href="https://bscscan.com/tx/0xad37a5943957863fbc88f1625c0f44b82c4ab6a7259b33127f014f8e5506ce3d" target="_blank" rel="noopener noreferrer">
             0xad37…ce3d ↗
           </a>
-          ) paid <span className="mono">0.022208 USDT</span> vs simultaneous public baseline <span className="mono">0.020208 USDT</span>{" "}
-          (<span className="mono">0x2a6e…e88</span>) → subtracting the baseline yields{" "}
-          <span className="mono">0.0020 / 0.0025 = 0.800 USDT exact</span>. Split private payouts into standard denominations to
-          mitigate fee-delta leakage.
+          ) paid <span className="mono">0.022208592119552979 USDT</span> (≈ <span className="mono">0.022208 USDT</span>) vs
+          simultaneous public withdrawal <span className="mono">0.020208592119552979 USDT</span> (<span className="mono">0x2a6e…e88</span>)
+          — a difference of <span className="mono">0.002000 USDT</span> (25 bps of 0.800 USDT). Veilroll&apos;s denomination
+          splitter compiles arbitrary salaries into standard buckets with closed-loop <span className="mono">parentLineId</span>{" "}
+          reconciliation.
         </div>
       </section>
-
-      <VisibilityExplorer />
-      <EvidenceAuditPage />
     </div>
   );
 }

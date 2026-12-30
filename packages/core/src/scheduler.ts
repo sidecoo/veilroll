@@ -32,6 +32,8 @@ export const MICRO_USDT_BUCKETS: readonly number[] = [1, 0.5, 0.2, 0.1];
 export interface DenominationLeg {
   legIndex: number;
   legId: string;
+  /** Parent payroll lineId this split leg belongs to (for closed-loop execution & parentLineId reconciliation). */
+  parentLineId: string;
   sourceLineId: string;
   sourcePayee: string;
   method: "private" | "public" | "private_routing";
@@ -201,6 +203,7 @@ export function compileDenominationSplitAndSchedule(input: CompileScheduleInput)
       feesAfterWei += origFee;
       rawLegs.push({
         legId: line.method === "private_routing" ? `${line.lineId}-PR` : `${line.lineId}-PUB`,
+        parentLineId: line.lineId,
         sourceLineId: line.lineId,
         sourcePayee: line.payee,
         method: line.method,
@@ -270,6 +273,7 @@ export function compileDenominationSplitAndSchedule(input: CompileScheduleInput)
       const isStd = bucketSet.has(amt.toString());
       rawLegs.push({
         legId: `${line.lineId}-S${idx + 1}`,
+        parentLineId: line.lineId,
         sourceLineId: line.lineId,
         sourcePayee: line.payee,
         method: "private",
@@ -389,5 +393,82 @@ export function compileDenominationSplitAndSchedule(input: CompileScheduleInput)
     keepSurplusShieldedRecommendation:
       "Keep leftover shielded surplus in the pool and roll it via private-to-private transfer to next period's fresh payer identity — never publicly refund back to the deposit EOA (eliminates deposit-minus-refund net spend bracketing).",
     warnings,
+  };
+}
+
+export interface SplitManifestExport {
+  csv: string;
+  lines: ManifestLine[];
+  parentTotals: Record<string, bigint>;
+}
+
+function escapeCsvCell(raw: string): string {
+  if (raw.includes(",") || raw.includes('"') || raw.includes("\n")) {
+    return `"${raw.replace(/"/g, '""')}"`;
+  }
+  return raw;
+}
+
+/**
+ * Compiles a DenominationScheduleResult into an executable, RFC 4180 9-column manifest CSV
+ * ready for EIP-191 signing, @veilroll/runner execution, and parentLineId reconciliation.
+ * Each leg embeds `[parent:<parentLineId>]` in `memo` so `parseManifestCsv` and `reconcile()`
+ * preserve exact conservation against the original unsplit contractor salaries.
+ */
+export function exportSplitManifestCsv(
+  schedule: DenominationScheduleResult,
+  originalLines: ManifestLine[],
+  opts?: { saltSeed?: string },
+): SplitManifestExport {
+  const byId = new Map(originalLines.map((l) => [l.lineId, l]));
+  const parentTotals: Record<string, bigint> = {};
+  for (const l of originalLines) {
+    parentTotals[l.lineId] = l.amount;
+  }
+  const saltBase = opts?.saltSeed ?? generatePrivateRandomSeed();
+  const rows: string[] = ["seq,lineId,payee,method,address,token,amount,memo,salt"];
+  const lines: ManifestLine[] = [];
+
+  schedule.legs.forEach((leg, idx) => {
+    const src = byId.get(leg.parentLineId);
+    if (!src) throw new Error(`exportSplitManifestCsv: missing source line ${leg.parentLineId}`);
+    const seq = idx + 1;
+    const baseMemo = src.memo.replace(/\[parent:[^\]]+\]\s*/g, "").trim();
+    const memo = baseMemo ? `[parent:${leg.parentLineId}] ${baseMemo}` : `[parent:${leg.parentLineId}]`;
+    const salt = `0x${sha256Hex(`${saltBase}:${src.salt}:${leg.legId}:${seq}`)}`;
+    const amountDecimal = formatExactWeiDecimal(leg.amountWei, schedule.decimals);
+
+    lines.push({
+      seq,
+      lineId: leg.legId,
+      payee: src.payee,
+      method: leg.method,
+      address: src.address,
+      token: src.token,
+      amount: leg.amountWei,
+      memo,
+      salt,
+      parentLineId: leg.parentLineId,
+    });
+
+    rows.push(
+      [
+        String(seq),
+        escapeCsvCell(leg.legId),
+        escapeCsvCell(src.payee),
+        leg.method,
+        escapeCsvCell(src.address),
+        src.token,
+        amountDecimal,
+        escapeCsvCell(memo),
+        salt,
+      ].join(","),
+    );
+  });
+
+  return {
+    csv: rows.join("\n") + "\n",
+    lines,
+    parentTotals,
   };
 }

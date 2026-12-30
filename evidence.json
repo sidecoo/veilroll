@@ -38,15 +38,22 @@
     "kind": "proof",
     "chain": "bsc",
     "ref": "packages/audit/scripts/audit-live.ts",
-    "what": "Rebuilt full 1,363-leaf Poseidon commitment tree root 0x0927888b767711fe268bdbbdb0e824477f56f3d4517b53bc101c436f24f82232 at BSC block 140,237,525 matching on-chain getRootHash() and m_index() on bsc.rpc.blxrbdn.com and bsc-dataseed.binance.org, completing zero-warning root-checked offline reconciliation for 2026-12-18-mainnet-proof (status PASS, warnings [], difference 0 wei, reportHash 4aed045bc0ee2078fc265342d5a5cb25e7e0915e7af9ce65ec6efba032cf7f1c, 0 Hinkal API calls)",
+    "what": "Rebuilt full 1,363-leaf Poseidon commitment tree root 0x0927888b767711fe268bdbbdb0e824477f56f3d4517b53bc101c436f24f82232 at BSC block 140,237,525 matching on-chain getRootHash() and m_index() on bsc.rpc.blxrbdn.com and bsc-dataseed.binance.org, completing zero-warning root-checked offline reconciliation for 2026-12-18-mainnet-proof (4-tx payroll scope; status PASS, warnings [], difference 0 wei, reportHash 4aed045bc0ee2078fc265342d5a5cb25e7e0915e7af9ce65ec6efba032cf7f1c, 0 Hinkal API calls)",
     "at": "2026-12-19T09:15:00Z"
   },
   {
     "kind": "proof",
     "chain": "bsc",
     "ref": "apps/web/src/data/mainnetProofBundle.ts",
-    "what": "Zero-secret AuditBundleV2 (bundleSha256 0aeb97860b549c7eb4c64fd0309bceee8e7a48082171d3e4e9adefc39912b910) embedding raw BSC mainnet receipts for all 4 live payroll txs, self-attested via committed packages/audit/scripts/sign-bundle.ts (team key 0xebeF1DEF8Bb898f4Ea9bD071Be3a6431b67Aa1c4), plus real offline EIP-191 signed contractor Proof-of-Payment v1 & v2 (2^8 padded) slips for L001 (0xad37a594...ce3d) signed by real retired payer 0x46110Ab71FB615A2a618fFA78e3CA0A105bc5Fd8",
+    "what": "Zero-secret AuditBundleV2 (bundleSha256 0aeb97860b549c7eb4c64fd0309bceee8e7a48082171d3e4e9adefc39912b910) embedding raw BSC mainnet receipts for the 2026-12-18 4-tx payroll run, self-attested via committed packages/audit/scripts/sign-bundle.ts (team key 0xebeF1DEF8Bb898f4Ea9bD071Be3a6431b67Aa1c4), plus real offline EIP-191 signed contractor Proof-of-Payment v1 & v2 (2^8 padded) slips for L001 (0xad37a594...ce3d) signed by retired payer 0x46110Ab71FB615A2a618fFA78e3CA0A105bc5Fd8",
     "at": "2026-12-19T11:26:00Z"
+  },
+  {
+    "kind": "proof",
+    "chain": "bsc",
+    "ref": "apps/web/src/data/mainnetPrivateRoutingBundle.ts",
+    "what": "Zero-secret AuditBundleV2 embedding raw 2026-12-24 BSC mainnet Private Routing (DepositOnChainUtxos) deposit & relayed withdrawal receipts for interactive 3-tier browser verification (explicitly separated from the 2026-12-18 block 140,237,525 1,363-leaf root check)",
+    "at": "2026-12-30T06:40:00Z"
   },
   {
     "kind": "proof",
@@ -87,36 +94,36 @@
     "kind": "test",
     "chain": "bsc",
     "ref": "packages/core/test/core.test.ts",
-    "what": "@veilroll/core Vitest suite: 22/22 tests passing across 2 files (pure-JS SHA-256 & 64-hex padding, BN254 Poseidon4, v1 + v2 2^8 padded payslips enforcing paddedDepth>=8, private_routing manifest & DepositOnChainUtxos parsing, 3-tier AuditBundleV2 verifier, offline Hinkal-API-Enclave Sigstore/DSSE ECDSA P-256 verifier, 2026-07 legacy-note py=e*nk double-spend proofs & invariants, anti-25 bps flatFee denomination splitter + Poisson scheduler, Corporate Legal Entity EIP-191 Delegation Certificates, zero-key @hinkal/mcp@0.0.8 Policy Guard incl. deposit_and_withdraw/private_routing, data-backed Privacy Firewall, and lossless accounting CSV)",
-    "at": "2026-12-25T01:40:00Z"
+    "what": "@veilroll/core Vitest suite: 24/24 tests passing across 2 files (pure-JS SHA-256 & 64-hex padding, BN254 Poseidon4, v1 + v2 2^8 padded payslips, private_routing manifest & DepositOnChainUtxos Poseidon4 verification, 3-tier AuditBundleV2 verifier, 2026-12-30 4-layer Sigstore Fulcio P-384 + Rekor P-256 × Live GCP AMD SEV WebCrypto RS256 verifier, exportSplitManifestCsv + parentLineId closure, legacy-note double-spend invariants, Corporate EIP-191 Delegation, @hinkal/mcp@0.0.8 Policy Guard, Privacy Firewall, and lossless accounting CSV)",
+    "at": "2026-12-30T06:41:00Z"
   },
   {
     "kind": "test",
     "chain": "bsc",
     "ref": "packages/audit/test/reconcile.test.ts",
-    "what": "@veilroll/audit Vitest suite: 179/179 tests passing across 12 files (reconciliation, Hinkal Private Routing depositAndWithdraw / DepositOnChainUtxos live 2026-12-24 BSC mainnet receipt reconciliation with 1/1 Poseidon4 match & foreign-funder fail-closed checks, deposit-siphon/relayer-fee/period-replay/BN254/G5-01 stealthAddress-ownership/v3 duplicate-nullifier double-spend red-team regressions, SDK-vs-core Poseidon4 parity, zero-Hinkal-call & behavioral CLI canary redaction isolation across src/ and scripts/audit-live.ts, RFC 4180 CSV + fast-check properties, Merkle root parity, real BSC tx parsing)",
-    "at": "2026-12-24T18:05:00Z"
+    "what": "@veilroll/audit Vitest suite: 180/180 tests passing across 13 files (reconciliation, closed-loop parentLineId split-leg reconciliation, Hinkal Private Routing depositAndWithdraw / DepositOnChainUtxos live 2026-12-24 BSC mainnet receipt reconciliation with 1/1 Poseidon4 match & foreign-funder fail-closed checks, all red-team regressions, zero-Hinkal-call & CLI canary redaction isolation, RFC 4180 CSV + fast-check properties, Merkle root parity, real BSC tx parsing)",
+    "at": "2026-12-30T06:41:00Z"
   },
   {
     "kind": "test",
     "chain": "bsc",
     "ref": "packages/runner/test/runner.test.ts",
-    "what": "@veilroll/runner Vitest suite: 42/42 tests passing across 4 files (exclusive O_CREAT|O_EXCL lockfile, verified-tx crash recovery, Hinkal Private Routing depositAndWithdraw execution & no-auto-resend crash safety, dual-armed gate, cumulative totalMax & 6-UTXO caps, shallow-pool Privacy Firewall & denomination-split schedule plan advisories, fsync schema-validated journal, dual-RPC chainId/receipt checks)",
-    "at": "2026-12-25T01:40:00Z"
+    "what": "@veilroll/runner Vitest suite: 46/46 tests passing across 4 files (exclusive O_CREAT|O_EXCL lockfile, verified-tx crash recovery, strict Private Routing checkScheduledStatus polling & ERC-20 Transfer verification with negative tests blocking early success on pending/unmatched withdrawals, run-v6-batch-pr.ts fresh-payer multi-recipient batch quote/receipt verification, dual-armed gate, cumulative totalMax & 6-UTXO caps, fsync schema-validated journal)",
+    "at": "2026-12-30T06:41:00Z"
   },
   {
     "kind": "test",
     "chain": "bsc",
     "ref": "packages/mcp/test/mcp.test.ts",
-    "what": "@veilroll/mcp Vitest suite: 7/7 tests passing (5 zero-secret content-only offline MCP tools incl. @hinkal/mcp@0.0.8 Policy Guard Bridge with deposit_and_withdraw/private_routing and Sigstore/Corporate Delegation verifier, hard key/mnemonic rejection, strict untrusted_text prompt-injection quarantine, esbuild dependency-graph isolation proving zero Hinkal/audit/fs imports, runtime network-block test)",
-    "at": "2026-12-25T01:40:00Z"
+    "what": "@veilroll/mcp Vitest suite: 7/7 tests passing (5 zero-secret content-only offline MCP tools incl. @hinkal/mcp@0.0.8 Policy Guard Bridge and 2026-12-30 Sigstore/Corporate Delegation verifier, hard key/mnemonic rejection, strict untrusted_text prompt-injection quarantine, esbuild dependency-graph isolation, runtime network-block test)",
+    "at": "2026-12-30T06:41:00Z"
   },
   {
     "kind": "test",
     "chain": "bsc",
     "ref": "apps/web/src/__tests__/app.test.tsx",
-    "what": "@veilroll/web Vitest suite: 19/19 tests passing (first-fold 4/4 LIVE BSC mainnet Hinkal pattern strip covering all 6 real mainnet txs incl. Private Routing deposit & relayed withdraw, zero-network in-browser EIP-191 signing via window.ethereum personal_sign & ephemeral demo key with connect-src none intact, single @veilroll/core engine with zero duplicate reconcileOffline, 3-tier live BSC mainnet bundle + 6 real-mainnet tamper attacks incl. Attack #6 Legacy-Note Double-Spend, offline Hinkal-API-Enclave Sigstore verifier, real L001 v1 & v2 contractor slips with Expected Employer binding + Corporate EIP-191 Delegation verifier, Anti-flatFee Denomination Splitter & Poisson scheduler, self-red-flagging Privacy Firewall, 1,363-leaf 64-hex Merkle root alignment, zero duplicate crypto / zero external requests)",
-    "at": "2026-12-24T18:05:00Z"
+    "what": "@veilroll/web Vitest suite: 21/21 tests passing (Executive Overview 3-perspective switcher, Live /pay Console with lazy @hinkal/common@0.4.2 & parentLineId executable split CSV compiler, dual built-in BSC mainnet bundles 12/18 4-tx + 12/24 PR-01 2-tx with 6 tamper attacks, standalone air-gapped /offline.html app with connect-src none, split CSP _headers check, real L001 v1 & v2 slips, local EIP-191 signing, zero duplicate crypto / zero CDNs)",
+    "at": "2026-12-30T06:46:00Z"
   },
   {
     "kind": "audit",
@@ -137,7 +144,7 @@
     "chain": "bsc",
     "ref": "THREAT-MODEL.md",
     "what": "Veilroll threat model, Selective Visibility table, Hinkal enclave decryption boundary disclosure, and empirical BSC mainnet 2.5h batch-payout exposure slice (10,052 batch txs, 96 payroll-like batches, 992 recipients, 100% public)",
-    "at": "2026-12-18T11:30:00Z"
+    "at": "2026-12-30T06:45:00Z"
   },
   {
     "kind": "audit",
@@ -157,43 +164,43 @@
     "kind": "tx",
     "chain": "bsc",
     "ref": "0x3e32e6f62f07b63559debf98a4fd79684ecdfee12f95bba7a159d9e0ac972787",
-    "what": "Live Veilroll BSC mainnet period 2026-12-18-mainnet-proof deposit: 2.00 USDT shielded into Hinkal pool 0x7cb6...Cfa4 from fresh single-period payer 0x4611...5Fd8 at block 140,090,452 (local Groth16 proof, generateProofRemotely:false)",
+    "what": "Live Veilroll BSC mainnet period 2026-12-18-mainnet-proof deposit: 2.00 USDT shielded into Hinkal pool 0x7cb6...Cfa4 from single-period payer 0x4611...5Fd8 at block 140,090,452 (local Groth16 proof, generateProofRemotely:false)",
     "at": "2026-12-18T15:38:30Z"
   },
   {
     "kind": "tx",
     "chain": "bsc",
     "ref": "0xad37a5943957863fbc88f1625c0f44b82c4ab6a7259b33127f014f8e5506ce3d",
-    "what": "Live Veilroll BSC mainnet private-to-private stealth payout (line L001, 0.80 USDT + 0.0222 USDT relayer fee) at block 140,090,577; offline @veilroll/audit recomputed BN254 Poseidon output commitment 0x14216f0dd9e68cae4203d28b3cca55843624d4a69511f16a6f920cd8230804e8 matching BSC event log 1/1",
+    "what": "Live Veilroll BSC mainnet private-to-private stealth payout (line L001, 0.80 USDT + 0.022208592119552979 USDT relayer fee, approx 0.022208 USDT) at block 140,090,577; offline @veilroll/audit recomputed BN254 Poseidon4 output commitment 0x14216f0dd9e68cae4203d28b3cca55843624d4a69511f16a6f920cd8230804e8 matching BSC event log 1/1",
     "at": "2026-12-18T15:39:28Z"
   },
   {
     "kind": "tx",
     "chain": "bsc",
     "ref": "0x2a6ec93dbdcace5a0779505a1fed59cb3645bc25b54666e07f1173915cd85e88",
-    "what": "Live Veilroll BSC mainnet public withdrawal payout (line L002, 0.80 USDT + 0.0202 USDT relayer fee) at block 140,091,003 verified via ERC-20 Transfer logIndex 519",
+    "what": "Live Veilroll BSC mainnet public withdrawal payout (line L002, 0.80 USDT + 0.020208592119552979 USDT relayer fee, approx 0.020208 USDT) at block 140,091,003 verified via ERC-20 Transfer logIndex 519",
     "at": "2026-12-18T15:42:30Z"
   },
   {
     "kind": "tx",
     "chain": "bsc",
     "ref": "0x4c725b731185c169ff57e7711a1051534f13a690a9e913093c08edf0af01ef20",
-    "what": "Live Veilroll BSC mainnet automatic runner refund sweep (0.30605255 USDT returned to single-period payer at block 140,091,093; demo principal subsequently recovered to treasury)",
+    "what": "Live Veilroll BSC mainnet automatic runner refund sweep (0.306052552995914469 USDT returned to single-period payer at block 140,091,093; demo principal subsequently recovered to treasury)",
     "at": "2026-12-18T15:43:11Z"
   },
   {
     "kind": "proof",
     "chain": "bsc",
     "ref": "packages/audit/scripts/audit-live.ts",
-    "what": "Live BSC mainnet offline @veilroll/audit reconciliation (blocks 140,090,440-140,091,110, dual RPC bsc-rpc.publicnode.com + bsc.rpc.blxrbdn.com): status PASS, L001 private PASS, L002 public PASS, nonPayroll 0, wei conservation difference 0, reportHash 8d9055ad4e40ebbbc4edf0ee6b20081ba8b5d1b592e4d064c77260c34fca08d1. Candid disclosure: during the 2026-12-18 proof run, the payer exported nullifyingKey via Hinkal SDK (prepareEthersHinkal, whose init hits Hinkal /monitor), while the offline @veilroll/audit reconciliation itself made 0 Hinkal API calls and ran without historical leaf-0 Merkle root verification (recorded as a warning because public RPCs prune historical logs). With the committed zero-private-key packages/audit/scripts/audit-live.ts (npm run audit:live -w packages/audit), an independent auditor with exported viewing keys (VEILROLL_NULLIFYING_KEY + VEILROLL_SPENDING_PUBKEY) runs with strictly 0 Hinkal API calls and optional --require-root-check.",
+    "what": "Live BSC mainnet offline @veilroll/audit reconciliation for 2026-12-18 4-tx payroll (blocks 140,090,440-140,091,110, dual RPC): status PASS, L001 private PASS, L002 public PASS, nonPayroll 0, wei conservation difference 0, initial reportHash 8d9055ad4e40ebbbc4edf0ee6b20081ba8b5d1b592e4d064c77260c34fca08d1 (followed by 2026-12-19 full 1,363-leaf root-checked reportHash 4aed045bc0ee2078fc265342d5a5cb25e7e0915e7af9ce65ec6efba032cf7f1c).",
     "at": "2026-12-18T18:31:00Z"
   },
   {
     "kind": "audit",
     "chain": "bsc",
     "ref": "packages/core/src/sigstore.ts",
-    "what": "Offline pure-JS Sigstore transparency verifier checking pinned Fulcio Intermediate CA (ECDSA P-384/SHA-384), pinned Rekor v1 SET (ECDSA P-256/SHA-256), leaf P-256, and exact enclaveApiGcp.yaml workflow SAN on the official 2026-12-21 Hinkal-Protocol/Hinkal-API-Enclave production snapshot (image sha256:d4ed869efecb61c83424cb0c62fdd1d6b1ea07eec76f2c1cabf13f8b7f5071dd, commit 5f83578d1651ca586882b5f3dd59c872ade8b185, Rekor logIndex 4,439,421,211)",
-    "at": "2026-12-23T16:55:00Z"
+    "what": "4-layer Hinkal-API-Enclave hardware trust chain verifier: offline Fulcio Intermediate CA (ECDSA P-384/SHA-384), Rekor v1 SET (ECDSA P-256/SHA-256), leaf P-256 + enclave-api-attestation.yml workflow SAN on the live 2026-12-30 production snapshot (image sha256:a0d915f290b654c8de4ff5fe2b59db36082934254af68882464f8cb0143dd751, commit 9d83069b6f6ac86e405d2b9530dda2eb9ebf457d, Rekor logIndex 4,629,417,938) plus Layer 4 live GCP Confidential Space AMD SEV RS256 WebCrypto JWT cross-binding",
+    "at": "2026-12-30T06:40:00Z"
   },
   {
     "kind": "audit",
@@ -206,8 +213,8 @@
     "kind": "audit",
     "chain": "bsc",
     "ref": "packages/core/src/scheduler.ts",
-    "what": "Advisory anti-25 bps flatFee Fixed-Denomination Splitter + CSPRNG Randomized Delay Scheduler (15m / 30m / 1h / 24h) breaking 1:1 single-tx salary inversion across multi-payee batches with exact extra-gas trade-off accounting and honest shallow-pool leg-summation disclosures",
-    "at": "2026-12-23T16:55:00Z"
+    "what": "Closed-loop anti-25 bps flatFee Fixed-Denomination Auto-Splitter (exportSplitManifestCsv with [parent:<lineId>] memo tags) + CSPRNG Randomized Delay Scheduler (15m / 30m / 1h / 24h) wired into @veilroll/audit parentLineId reconciliation",
+    "at": "2026-12-30T06:40:00Z"
   },
   {
     "kind": "audit",
@@ -220,7 +227,7 @@
     "kind": "tx",
     "chain": "bsc",
     "ref": "0x5cdbbe5dd5220e93a822c34b3dae8e0b9f7fb47d751a68ea2f157feab11c609c",
-    "what": "Live Veilroll BSC mainnet Hinkal Private Routing (depositAndWithdraw) deposit leg at block 141,260,155 (1,022,666 gas, scheduleId 930c0b1a77e6f411751bd091): 1.024081603456367545 USDT gross from payer 0x4611...5Fd8 into Hinkal 0x7cb6...Cfa4 via DepositOnChainUtxos 0x5c67...02B0; emitted on-chain UTXO NewCommitment 0x27c0014081811e7e47b6ed3d153fa4e583538ed7d27ccc37a9cf927f96daac01 (logIndex 377) recomputed 1/1 via BN254 Poseidon4",
+    "what": "Live Veilroll BSC mainnet Hinkal Private Routing (depositAndWithdraw) deposit leg at block 141,260,155 (1,022,666 gas, scheduleId 930c0b1a77e6f411751bd091): 1.024081603456367545 USDT gross from integration payer 0x4611...5Fd8 into Hinkal 0x7cb6...Cfa4 via DepositOnChainUtxos 0x5c67...02B0; emitted on-chain UTXO NewCommitment 0x27c0014081811e7e47b6ed3d153fa4e583538ed7d27ccc37a9cf927f96daac01 (logIndex 377) recomputed 1/1 via BN254 Poseidon4",
     "at": "2026-12-24T17:54:49Z"
   },
   {
@@ -247,15 +254,36 @@
   {
     "kind": "proof",
     "chain": "bsc",
+    "ref": "packages/runner/src/run-v6-batch-pr.ts",
+    "what": "v6 fresh-payer multi-recipient (1->2..5) standard-denomination Hinkal Private Routing batch script with live BSC mainnet quote verified ($0.0820 total net fee for 2x 0.50 USDT), retired-payer refusal guard, full checkSendTransactionStatus + ERC-20 Transfer receipt verification, and idempotent evidence.json updater",
+    "at": "2026-12-30T06:40:00Z"
+  },
+  {
+    "kind": "proof",
+    "chain": "bsc",
+    "ref": "apps/web/offline.html",
+    "what": "Standalone Air-Gapped Offline Auditor entry (/offline.html) enforcing strict Content-Security-Policy connect-src 'none' in both HTTP _headers and HTML meta with zero @hinkal/common code bundled",
+    "at": "2026-12-30T06:45:00Z"
+  },
+  {
+    "kind": "proof",
+    "chain": "bsc",
     "ref": "apps/web/src/lib/eip191Signer.ts",
-    "what": "Zero-network in-browser EIP-191 manifest & corporate delegation signer via local window.ethereum personal_sign (EIP-1193 IPC) and offline ephemeral demo wallet, strictly preserving Content-Security-Policy connect-src 'none'",
+    "what": "Zero-network in-browser EIP-191 manifest & corporate delegation signer via local window.ethereum personal_sign (EIP-1193 IPC) and offline ephemeral demo wallet",
     "at": "2026-12-25T01:40:00Z"
   },
   {
     "kind": "audit",
     "chain": "bsc",
+    "ref": "docs/UPSTREAM-HINKAL-PR.md",
+    "what": "Constructive upstream Pull Request draft for Hinkal-Protocol/Hinkal-API-Enclave contributing a zero-dependency 4-layer Sigstore x GCP AMD SEV verification script, enclave-api-attestation.yml & GCP_AMD_SEV doc alignment, and private maintainer notes",
+    "at": "2026-12-30T06:45:00Z"
+  },
+  {
+    "kind": "audit",
+    "chain": "bsc",
     "ref": ".github/workflows/ci.yml",
-    "what": "GitHub Actions CI pipeline running typecheck, all 269 tests across 5 packages, static web build, and verify-consistency.mjs on Node 22",
-    "at": "2026-12-24T18:05:00Z"
+    "what": "GitHub Actions CI pipeline running typecheck, all 278 tests across 5 packages, static multi-entry web build, and verify-consistency.mjs on Node 22",
+    "at": "2026-12-30T06:46:00Z"
   }
 ]

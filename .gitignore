@@ -4,6 +4,7 @@ dist/
 .env.*
 *.key
 secrets/
+**/hinkalKeyValCache.json
 .wrangler/
 coverage/
 **/reports/mutation/

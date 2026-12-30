@@ -344,6 +344,8 @@ export async function runLive(d: LiveDeps): Promise<LiveReport> {
       });
 
       let txHash: string;
+      let prDepositTxHash: string | undefined;
+      let prScheduleId: string | undefined;
       try {
         if (method === "deposit") {
           txHash = await adapter.deposit(amount);
@@ -354,17 +356,90 @@ export async function runLive(d: LiveDeps): Promise<LiveReport> {
             throw new Error("adapter does not support Hinkal Private Routing (depositAndWithdraw)");
           }
           const pr = await adapter.depositAndWithdraw([amount], [to], cfg.privateRoutingDelaySeconds);
-          txHash = pr.withdrawTxHash ?? pr.depositTxHash;
+          prDepositTxHash = pr.depositTxHash;
+          prScheduleId = pr.scheduleId;
+
+          // Step 1: Confirm the opening DepositOnChainUtxos transaction first.
+          const depConf = await chain.waitConfirmed(pr.depositTxHash, cfg.confirmations);
+          if (!depConf) {
+            throw new Error(`private_routing deposit ${pr.depositTxHash} (scheduleId ${pr.scheduleId}) was not confirmed`);
+          }
+          if (!depConf.success) {
+            journal.append({
+              t: "result",
+              step: s,
+              attempt,
+              txHash: pr.depositTxHash,
+              depositTxHash: pr.depositTxHash,
+              scheduleId: pr.scheduleId,
+              block: depConf.block,
+              success: false,
+              ts: now().toISOString(),
+            });
+            throw new Error(`private_routing deposit ${pr.depositTxHash} reverted`);
+          }
+
+          // Step 2: NEVER mark private_routing as paid from depositTxHash alone.
+          // Poll checkScheduledStatus until the relayed withdrawal txHash is produced.
+          let withdrawTxHash = pr.withdrawTxHash;
+          if (!withdrawTxHash) {
+            if (!adapter.checkScheduledStatus) {
+              throw new Error(
+                `private_routing deposit ${pr.depositTxHash} confirmed (scheduleId ${pr.scheduleId}), but adapter.checkScheduledStatus is unavailable to confirm withdrawal completion`,
+              );
+            }
+            const pollMs = cfg.privateRoutingPollMs ?? 4_000;
+            const defaultTimeoutMs = Math.max(180_000, ((cfg.privateRoutingDelaySeconds ?? 0) + 300) * 1000);
+            const timeoutMs = cfg.privateRoutingTimeoutMs ?? defaultTimeoutMs;
+            const deadline = Date.now() + timeoutMs;
+            let lastStatus = "pending";
+            while (Date.now() <= deadline) {
+              const polled = await adapter.checkScheduledStatus(pr.scheduleId);
+              lastStatus = polled.status;
+              const lowerStatus = polled.status.toLowerCase();
+              if (lowerStatus === "failed" || lowerStatus === "reverted" || lowerStatus === "error") {
+                throw new Error(
+                  `private_routing schedule ${pr.scheduleId} failed before withdrawal completion (status: ${polled.status})`,
+                );
+              }
+              const candidate = polled.txHashes.find((h) => h.toLowerCase() !== pr.depositTxHash.toLowerCase());
+              if (candidate) {
+                withdrawTxHash = candidate;
+                break;
+              }
+              if (Date.now() + pollMs > deadline) break;
+              await new Promise((r) => setTimeout(r, pollMs));
+            }
+            if (!withdrawTxHash) {
+              throw new Error(
+                `private_routing schedule ${pr.scheduleId} withdrawal not completed before timeout (last status: ${lastStatus}); deposit ${pr.depositTxHash} confirmed but payout not yet verified`,
+              );
+            }
+          }
+          if (withdrawTxHash.toLowerCase() === pr.depositTxHash.toLowerCase()) {
+            throw new Error(`private_routing withdrawTxHash cannot equal depositTxHash (${pr.depositTxHash})`);
+          }
+          txHash = withdrawTxHash;
         } else {
           txHash = await adapter.withdraw(amount, to);
         }
       } catch (e) {
-        throw new StepFailedError(s, `send did not return a transaction hash (${(e as Error).message}); the payment may or may not have happened`);
+        throw new StepFailedError(s, `send did not complete (${(e as Error).message}); the payment may or may not have happened`);
       }
       const conf = await chain.waitConfirmed(txHash, cfg.confirmations);
       if (!conf) throw new StepFailedError(s, `transaction ${txHash} was not confirmed`);
       if (!conf.success) {
-        journal.append({ t: "result", step: s, attempt, txHash, block: conf.block, success: false, ts: now().toISOString() });
+        journal.append({
+          t: "result",
+          step: s,
+          attempt,
+          txHash,
+          ...(prDepositTxHash ? { depositTxHash: prDepositTxHash } : {}),
+          ...(prScheduleId ? { scheduleId: prScheduleId } : {}),
+          block: conf.block,
+          success: false,
+          ts: now().toISOString(),
+        });
         throw new StepFailedError(s, `transaction ${txHash} reverted`);
       }
       // Effect check against the chain before writing "paid".
@@ -372,13 +447,30 @@ export async function runLive(d: LiveDeps): Promise<LiveReport> {
       if (method === "deposit") {
         effect = (await view.unspentNotes(cfg.token)).reduce((a, n) => a + n.amount, 0n) >= balance + amount;
       } else if (method === "private_routing") {
-        // Private routing creates & schedules its own blocked UTXO rather than spending prior shielded notes.
-        effect = conf.success;
+        // Must cryptographically verify the ERC-20 Transfer(Hinkal -> to, amount) inside the confirmed withdrawal receipt.
+        if (!view.verifySpendTx) {
+          throw new StepFailedError(
+            s,
+            `private_routing withdrawal ${txHash} confirmed, but AccountView.verifySpendTx is unavailable to verify ERC-20 Transfer receipt`,
+          );
+        }
+        const match = await view.verifySpendTx(txHash, { method: "private_routing", to, token: cfg.token, amount });
+        effect = match === "matched";
       } else {
         for (const n of notes) if ((await view.spentBy(n.nullifier))?.txHash.toLowerCase() === txHash.toLowerCase()) effect = true;
       }
-      if (!effect) throw new StepFailedError(s, `transaction ${txHash} is confirmed but its effect is not visible in the account's notes yet`);
-      journal.append({ t: "result", step: s, attempt, txHash, block: conf.block, success: true, ts: now().toISOString() });
+      if (!effect) throw new StepFailedError(s, `transaction ${txHash} is confirmed but its payout/account effect is not verified on-chain yet`);
+      journal.append({
+        t: "result",
+        step: s,
+        attempt,
+        txHash,
+        ...(prDepositTxHash ? { depositTxHash: prDepositTxHash } : {}),
+        ...(prScheduleId ? { scheduleId: prScheduleId } : {}),
+        block: conf.block,
+        success: true,
+        ts: now().toISOString(),
+      });
       report.steps.push({ step: s, outcome: "sent", txHash });
     }
     return report;
