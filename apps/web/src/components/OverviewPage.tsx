@@ -32,33 +32,33 @@ const PERSPECTIVE_ROWS: Record<
 > = {
   public: {
     headline: "What a Public BscScan Observer Sees",
-    badge: "LINK BROKEN ON-CHAIN",
+    badge: "NO DIRECT TRANSFER LINK",
     badgeClass: "stamp-pass",
     summary:
-      "On BscScan, public USDT batch payouts expose every contractor address and salary. With Veilroll powered by Hinkal, contractor stealth identities and payroll manifests stay off the public ledger.",
+      "Public USDT batch payouts link your treasury directly to every contractor on BscScan. Veilroll separates two distinct Hinkal rails: Shielded Pool internal transfers hide stealth recipients and internal amounts, while Private Routing (depositAndWithdraw) breaks direct payer-to-recipient transfer links though gross deposit totals, per-leg withdrawal amounts, and payout counts stay public.",
     fields: [
       {
-        label: "Treasury → Contractor Link",
+        label: "Treasury → Contractor Transfer",
         publicBatch: "100% Public (direct ERC-20 Transfer)",
-        veilroll: "Shielded through Hinkal Pool (0x7cb6…Cfa4)",
+        veilroll: "No direct transfer link — routed via Hinkal Pool (0x7cb6…Cfa4)",
         shielded: true,
       },
       {
-        label: "L001 Private Recipient (0xad37…ce3d)",
+        label: "Shielded Pool Internal Transfer (L001 · 0xad37…ce3d)",
         publicBatch: "Permanent wallet + full salary history",
-        veilroll: "One-time stealth commitment 0x14216f0d…04e8",
+        veilroll: "One-time stealth commitment 0x14216f0d…04e8 (internal amount & payee stay inside pool)",
         shielded: true,
       },
       {
         label: "Other Contractors & Headcount",
         publicBatch: "All recipients listed in 1 transaction",
-        veilroll: "Hidden (256-slot padded payslip tree)",
-        shielded: true,
+        veilroll: "Shielded internal: Hidden (256-slot padded payslip) · Private Routing: payout count & per-leg amounts public on-chain",
+        shielded: false,
       },
       {
         label: "Public Metadata (Candid Scope)",
         publicBatch: "Every address & exact wei visible",
-        veilroll: "Deposit (2.00 USDT), relayer fee (0.022208 USDT), & public withdrawals visible — mitigate via standard denomination buckets",
+        veilroll: "Deposits, relayer fees, & Private Routing/public withdrawals (address, amount, count, timestamp) are visible — e.g. PR-01 integration test had a 27s gap (1.024 → 1.00 USDT); v6 batches default to ≥300s delay + fresh nonce=0 payer",
         shielded: false,
       },
     ],
@@ -147,7 +147,8 @@ export function OverviewPage({ onOpenPay, onOpenTamperLab, onOpenAuditorPr, onOp
               Private payouts powered by Hinkal. Books your accountant can verify.
             </h2>
             <p className="hero-lead">
-              Pay 5 contractors in one private batch. BscScan sees no link; your accountant verifies every cent.
+              Pay contractors through Hinkal&apos;s shielded pool. No direct treasury-to-contractor transfer on BscScan; your
+              accountant verifies every cent.
             </p>
             <div className="control-bar hero-cta-row" data-testid="hero-primary-ctas">
               <button type="button" className="btn btn-active btn-lg" data-testid="cta-run-payroll" onClick={onOpenPay}>
@@ -309,10 +310,18 @@ export function OverviewPage({ onOpenPay, onOpenTamperLab, onOpenAuditorPr, onOp
 
         {showCaveats && (
           <div className="notice notice-warn" style={{ marginBlockStart: "0.75rem", fontSize: "0.83rem" }}>
-            <strong>Candid Privacy Boundaries:</strong> Shielding deposits, public withdrawals, and relayer fees remain public on
-            BSC (our 2026-12-18 demo also documented BSC&apos;s 25 bps surcharge inside public <span className="mono">flatFee</span>
-            ). Use Veilroll&apos;s Fixed-Denomination Splitter + randomized delay schedule across multi-payee batches, keep surplus
-            shielded, and use a fresh single-period payer wallet per run. Full details in <span className="mono">THREAT-MODEL.md</span>.
+            <strong>Candid Privacy Boundaries (Shielded Pool vs. Private Routing):</strong>{" "}
+            <strong>Shielded Pool internal transfers</strong> (<span className="mono">private</span>) keep stealth addresses
+            and amounts inside Hinkal&apos;s pool (use Veilroll&apos;s Fixed-Denomination Splitter across multi-payee{" "}
+            <span className="mono">private</span> batches to mitigate BSC&apos;s 25 bps surcharge in public{" "}
+            <span className="mono">flatFee</span>). <strong>Private Routing</strong> (<span className="mono">depositAndWithdraw</span>)
+            removes the direct payer-to-recipient transfer, but gross deposit totals, per-leg withdrawal amounts, recipient
+            addresses, payout counts, and timestamps remain public on BSC — our 2026-12-24 PR-01 integration test paid our team
+            test wallet <span className="mono">0xb892…2939</span> 27 seconds after depositing{" "}
+            <span className="mono">1.0240816… USDT</span> (<span className="mono">1.00 USDT</span> + fee), which is why v6
+            production batches enforce <span className="mono">≥300s</span> (recommended <span className="mono">900s+</span>) delay,
+            standard denominations, and a fresh <span className="mono">nonce = 0</span> payer. Full details in{" "}
+            <span className="mono">THREAT-MODEL.md</span>.
           </div>
         )}
       </section>

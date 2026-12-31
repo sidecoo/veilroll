@@ -1133,8 +1133,10 @@ export interface LiveEnclaveAttestationResult {
   jwtImageDigest: string | null;
   apiImageDigest: string | null;
   imageReference: string | null;
+  verificationPublicKey: string | null;
   issuedAtUtc: string | null;
   expiresAtUtc: string | null;
+  rotatedFromPinnedSnapshot: boolean;
   rs256Status: "VERIFIED_WEBCRYPTO" | "KEY_ROTATED_UNPINNED" | "INVALID_SIGNATURE" | "WEBCRYPTO_UNAVAILABLE";
   checks: {
     jwtParsed: boolean;
@@ -1146,6 +1148,7 @@ export interface LiveEnclaveAttestationResult {
     notExpired: boolean;
     rs256SignatureOk: boolean;
     imageDigestMatchedSigstore: boolean;
+    verificationKeyBoundToAud: boolean | null;
   };
   problems: string[];
 }
@@ -1166,13 +1169,14 @@ export async function verifyLiveEnclaveAttestationResponse(args: {
   payload: LiveAttestationApiPayload;
   expectedNonce: string;
   expectedSigstoreImageDigest: string;
+  pinnedSnapshotImageDigest?: string;
   nowSec?: number;
   jwks?: readonly PinnedRsaJwk[];
 }): Promise<LiveEnclaveAttestationResult> {
   const nowSec = args.nowSec ?? Math.floor(Date.now() / 1000);
   const jwks = args.jwks ?? PINNED_GCP_CONFIDENTIAL_SPACE_JWKS;
   const problems: string[] = [];
-  const checks = {
+  const checks: LiveEnclaveAttestationResult["checks"] = {
     jwtParsed: false,
     issuerOk: false,
     hwmodelOk: false,
@@ -1182,6 +1186,7 @@ export async function verifyLiveEnclaveAttestationResponse(args: {
     notExpired: false,
     rs256SignatureOk: false,
     imageDigestMatchedSigstore: false,
+    verificationKeyBoundToAud: null,
   };
 
   const result: LiveEnclaveAttestationResult = {
@@ -1196,8 +1201,13 @@ export async function verifyLiveEnclaveAttestationResponse(args: {
     jwtImageDigest: null,
     apiImageDigest: typeof args.payload?.imageDigest === "string" ? args.payload.imageDigest : null,
     imageReference: null,
+    verificationPublicKey:
+      typeof args.payload?.verificationPublicKey === "string" && args.payload.verificationPublicKey.trim().length > 0
+        ? args.payload.verificationPublicKey.trim()
+        : null,
     issuedAtUtc: null,
     expiresAtUtc: null,
+    rotatedFromPinnedSnapshot: false,
     rs256Status: "WEBCRYPTO_UNAVAILABLE",
     checks,
     problems,
@@ -1279,8 +1289,24 @@ export async function verifyLiveEnclaveAttestationResponse(args: {
     expectedDigest.startsWith("sha256:") && jwtDigest === expectedDigest && apiDigest === expectedDigest;
   if (!checks.imageDigestMatchedSigstore) {
     problems.push(
-      `Live enclave container imageDigest (${result.jwtImageDigest ?? "missing"}) does not match offline Sigstore digest.txt (${args.expectedSigstoreImageDigest})`,
+      `Live enclave container imageDigest (${result.jwtImageDigest ?? "missing"}) does not match Sigstore digest.txt (${args.expectedSigstoreImageDigest})`,
     );
+  }
+  if (args.pinnedSnapshotImageDigest && jwtDigest) {
+    result.rotatedFromPinnedSnapshot = jwtDigest !== args.pinnedSnapshotImageDigest.trim().toLowerCase();
+  }
+
+  // Verify JWT `aud` binds `verificationPublicKey` whenever the endpoint returns one
+  if (result.verificationPublicKey) {
+    const rawAud = body.aud;
+    const audList = Array.isArray(rawAud) ? rawAud : typeof rawAud === "string" ? [rawAud] : [];
+    const audMatched = audList.some(
+      (entry) => typeof entry === "string" && entry.trim() === result.verificationPublicKey,
+    );
+    checks.verificationKeyBoundToAud = audMatched;
+    if (!audMatched) {
+      problems.push("JWT aud claim does not match API verificationPublicKey");
+    }
   }
 
   // RS256 Cryptographic Signature Check via WebCrypto against Pinned Google Confidential Space JWKS
@@ -1338,6 +1364,7 @@ export async function verifyLiveEnclaveAttestationResponse(args: {
     checks.nonceMatched &&
     checks.notExpired &&
     checks.rs256SignatureOk &&
-    checks.imageDigestMatchedSigstore;
+    checks.imageDigestMatchedSigstore &&
+    checks.verificationKeyBoundToAud !== false;
   return result;
 }

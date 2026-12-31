@@ -72,6 +72,20 @@ export function validateJournalRecord(raw: unknown): JournalRecord {
     }
     return raw as JournalRecord;
   }
+  if (r.t === "scheduled") {
+    if (
+      typeof r.attempt !== "number" ||
+      !Number.isInteger(r.attempt) ||
+      r.attempt < 1 ||
+      typeof r.depositTxHash !== "string" ||
+      r.depositTxHash.length === 0 ||
+      typeof r.scheduleId !== "string" ||
+      r.scheduleId.length === 0
+    ) {
+      throw new JournalCorruptError("scheduled record has invalid fields");
+    }
+    return raw as JournalRecord;
+  }
   if (r.t === "result") {
     if (
       typeof r.attempt !== "number" ||

@@ -5,6 +5,8 @@ dist/
 *.key
 secrets/
 **/hinkalKeyValCache.json
+*.wal.json
+packages/runner/.wal/
 .wrangler/
 coverage/
 **/reports/mutation/

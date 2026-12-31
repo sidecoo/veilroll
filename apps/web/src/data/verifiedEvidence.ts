@@ -130,7 +130,7 @@ export const HINKAL_FOUR_PATTERNS = [
     secondaryTxLabel: "withdraw" as string | undefined,
     contractAddress: "0x5c678009c53b154dE1baE9a0b6daE5eB9cE902B0",
     detail:
-      "1.00 USDT routed via DepositOnChainUtxos (blk 141,260,155) → relayed payout (blk 141,260,216); $0.0452 net fee, 0 wei delta.",
+      "1.00 USDT routed via DepositOnChainUtxos (blk 141,260,155) → relayed payout to team test wallet 0xb892…2939 (blk 141,260,216, 27s gap); $0.0452 net fee, 0 wei delta.",
   },
 ] as const;
 
@@ -221,7 +221,7 @@ export const LIVE_MAINNET_PROOF = {
       step: "Private Routing Withdraw (P→P)",
       auditScope: "2026-12-24 2-Tx Private Routing (separate scope; relayer-scheduled withdrawal)",
       originBadge: "TEAM-EXECUTED MAINNET" as const,
-      detail: "1.00 USDT net payout to 0xb892…2939 (logIndex 283) + 0.024081603456367545 USDT fee ($0.0452 total net; @veilroll/audit PASS)",
+      detail: "1.00 USDT net payout to team test wallet 0xb892…2939 (logIndex 283, 27s after deposit) + 0.024081603456367545 USDT fee ($0.0452 total net; @veilroll/audit PASS)",
       block: 141_260_216,
       txHash: "0x21c6f856b9a38a942afda93b581a255896d77fdcdb2ba6c53d0d0502be1fdf4f",
     },
@@ -291,11 +291,11 @@ export const CORE_TEST_SUMMARY = {
   coreFiles: 2,
   auditTests: 180,
   auditFiles: 13,
-  runnerTests: 46,
+  runnerTests: 48,
   runnerFiles: 4,
   mcpTests: 7,
   mcpFiles: 1,
-  backendTotal: 257,
+  backendTotal: 259,
   failed: 0,
-  verifiedDate: "2026-12-30",
+  verifiedDate: "2026-12-31",
 } as const;

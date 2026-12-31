@@ -297,9 +297,9 @@ export const NON_ROUND_PAYROLL_CSV = [
   `2,PAY-02,Security Reviewer,private,"${PRIVATE_ADDR_2}",${USDT_BSC},2890,2026-12 audit retainer,0x0000000000000000000000000000000000000000000000000000000000000012`,
 ].join("\n");
 
-/** Ready-to-run 1->3 standard-denomination Hinkal Private Routing batch CSV for /pay live testing. */
+/** Sample 1->2 standard-denomination Hinkal Private Routing CSV using stateless placeholder addresses (replace before live execution). */
 export const BATCH_PRIVATE_ROUTING_CSV = [
   "seq,lineId,payee,method,address,token,amount,memo,salt",
-  `1,PR-B1,Contractor Alpha,private_routing,${getAddress("0x020A191d34d12A676d0f911199887c9CBaB88491")},${USDT_BSC},0.50,v6-batch-private-routing,0x0000000000000000000000000000000000000000000000000000000000000021`,
-  `2,PR-B2,Contractor Beta,private_routing,${getAddress("0xb892BaBCccf960df10f84830060B5287416e2939")},${USDT_BSC},0.50,v6-batch-private-routing,0x0000000000000000000000000000000000000000000000000000000000000022`,
+  `1,PR-B1,Demo Recipient A (replace address),private_routing,${getAddress("0x000000000000000000000000000000000000dea1")},${USDT_BSC},0.50,v6-batch-private-routing,0x0000000000000000000000000000000000000000000000000000000000000021`,
+  `2,PR-B2,Demo Recipient B (replace address),private_routing,${getAddress("0x000000000000000000000000000000000000dea2")},${USDT_BSC},0.50,v6-batch-private-routing,0x0000000000000000000000000000000000000000000000000000000000000022`,
 ].join("\n");

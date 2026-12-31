@@ -6,6 +6,7 @@ import { Wallet } from "ethers";
 import { App } from "../App";
 import { OfflineApp } from "../OfflineApp";
 import {
+  BATCH_PRIVATE_ROUTING_CSV,
   DEFAULT_PAYROLL_CSV,
   PRIVATE_ADDR_1,
   applyMainnetBundleCheat,
@@ -14,6 +15,20 @@ import {
   verifyAuditBundle,
   type CheatId,
 } from "../lib/auditor";
+import {
+  clearSavedPendingSchedule,
+  executeLiveHinkalPayout,
+  loadSavedPendingSchedule,
+  resumeLivePrivateRoutingCheck,
+  validateLiveLinesForMode,
+} from "../lib/hinkalBrowserClient";
+import { fetchAndVerifyLiveEnclaveAttestation } from "../lib/liveEnclaveClient";
+import {
+  OFFICIAL_HINKAL_ENCLAVE_SNAPSHOT,
+  TOPIC_TRANSFER,
+  HINKAL_BSC,
+  verifyEnclaveAttestation,
+} from "@veilroll/core/src/index.js";
 import { MAINNET_AUDIT_BUNDLE_2026_12_18 } from "../data/mainnetProofBundle";
 import { MAINNET_PRIVATE_ROUTING_BUNDLE_2026_12_24 } from "../data/mainnetPrivateRoutingBundle";
 import {
@@ -197,7 +212,7 @@ describe("v6 Executive Overview, Dual-Boundary Pay Console, Offline App & 5-Tab 
     expect(screen.getByText("992")).toBeInTheDocument();
 
     // 3-perspective switcher on real mainnet payroll
-    expect(screen.getByTestId("perspective-badge")).toHaveTextContent(/LINK BROKEN ON-CHAIN/i);
+    expect(screen.getByTestId("perspective-badge")).toHaveTextContent(/NO DIRECT TRANSFER LINK/i);
     fireEvent.click(screen.getByTestId("perspective-contractor"));
     expect(screen.getByTestId("perspective-badge")).toHaveTextContent(/OWN PAYSLIP ONLY/i);
     fireEvent.click(screen.getByTestId("perspective-accountant"));
@@ -247,9 +262,12 @@ describe("v6 Executive Overview, Dual-Boundary Pay Console, Offline App & 5-Tab 
     fireEvent.click(screen.getByTestId("slip-preset-v2"));
     expect(screen.getByTestId("slip-verdict")).toHaveTextContent(/EMPLOYER BOUND/i);
 
-    // Tab 02: Pay (/pay) — Live Console + Executable Split CSV (parentLineId) + Firewall + Guardrails
+    // Tab 02: Pay (/pay) — Live Console + Mixed-Manifest Guard + Executable Split CSV (parentLineId) + Firewall + Guardrails
     fireEvent.click(screen.getByRole("tab", { name: /Pay/i }));
     expect(screen.getByTestId("live-pay-console")).toBeInTheDocument();
+    // Default 4-line mixed payroll in private_routing mode must surface explicit guard and disable execution
+    expect(screen.getByTestId("live-mode-compat-warning")).toHaveTextContent(/PAY-01, PAY-02/);
+    expect(screen.getByTestId("execute-live-hinkal-btn")).toBeDisabled();
     expect(screen.getByTestId("mainnet-proof-completed-banner")).toHaveTextContent(/COMPLETED_AND_RECONCILED/i);
     fireEvent.click(screen.getByTestId("load-non-round-salaries"));
     expect(screen.getByTestId("splitter-inversion-badge")).toHaveTextContent(/100% → 0%/);
@@ -268,7 +286,7 @@ describe("v6 Executive Overview, Dual-Boundary Pay Console, Offline App & 5-Tab 
     expect(screen.getByTestId("visibility-matrix")).toBeInTheDocument();
     expect(screen.getByTestId("mutation-score-badge")).toHaveTextContent("STRYKER 94.86%");
     expect(screen.getByTestId("evidence-count")).toHaveTextContent(String(EVIDENCE_ITEMS.length));
-    expect(screen.getByTestId("backend-test-summary")).toHaveTextContent(/257 passed · 0 failed/);
+    expect(screen.getByTestId("backend-test-summary")).toHaveTextContent(/259 passed · 0 failed/);
 
     // Keyboard tab navigation (ArrowLeft from Evidence returns to Contractor)
     fireEvent.keyDown(screen.getByRole("tab", { name: /Evidence/i }), { key: "ArrowLeft" });
@@ -338,8 +356,8 @@ describe("v6 Executive Overview, Dual-Boundary Pay Console, Offline App & 5-Tab 
   });
 });
 
-describe("Security, Dual-Boundary CSP, Zero-CDN, Zero-AI-Footprint & Evidence Integrity", () => {
-  it("enforces split CSP (_headers ! Content-Security-Policy for /offline.html connect-src 'none' & allowlisted /pay), zero CDNs, and zero AI copy", () => {
+describe("Security, Dual-Boundary CSP, Zero-CDN & Evidence Integrity", () => {
+  it("enforces split CSP (_headers ! Content-Security-Policy for /offline.html connect-src 'none' & allowlisted /pay) and zero external CDNs", () => {
     expect(existsSync(path.join(REPO_ROOT, "LICENSE"))).toBe(true);
     expect(readFileSync(path.join(REPO_ROOT, "LICENSE"), "utf8")).toContain("MIT License");
 
@@ -352,6 +370,7 @@ describe("Security, Dual-Boundary CSP, Zero-CDN, Zero-AI-Footprint & Evidence In
     expect(headers).toContain("connect-src 'none'");
     expect(headers).toContain("/pay");
     expect(headers).toContain("https://api.hinkal.io");
+    expect(headers).toContain("https://raw.githubusercontent.com");
     expect(headers).toContain("frame-ancestors 'none'");
     expect(headers).toContain("X-Content-Type-Options: nosniff");
 
@@ -373,14 +392,12 @@ describe("Security, Dual-Boundary CSP, Zero-CDN, Zero-AI-Footprint & Evidence In
     ];
 
     const forbiddenCdn = /fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr|unpkg\.com|cdnjs\.cloudflare|googletagmanager/i;
-    const forbiddenAi = /Co-Authored-By:|generated by (claude|gpt|gemini|ai)|built with (claude|chatgpt|ai)|synthesized.*voiceover/i;
     const forbiddenCryptoDup = /\bposeidon4\s*\(|keccak256\s*\(\s*coder\.encode\s*\(/;
     const forbiddenXss = /dangerouslySetInnerHTML/;
 
     for (const file of scanFiles) {
       const content = readFileSync(file, "utf8");
       expect(content, file).not.toMatch(forbiddenCdn);
-      expect(content, file).not.toMatch(forbiddenAi);
       expect(content, file).not.toMatch(forbiddenXss);
       expect(content, file).not.toMatch(/boowenchen\/veilroll/i);
       if (file.endsWith(".ts") || file.endsWith(".tsx")) {
@@ -439,5 +456,207 @@ describe("Security, Dual-Boundary CSP, Zero-CDN, Zero-AI-Footprint & Evidence In
     const parsed = parsePrivateAddress(`0x12ab,1,2,3,4,0x${"AB".repeat(32)}`);
     expect(parsed.stealthAddress).toBe("0x" + "12ab".padStart(64, "0"));
     expect(parsed.encryptionKey).toBe("0x" + "ab".repeat(32));
+  });
+});
+
+describe("/pay Live Client Guards, Polling/Resume & Dynamic Layer-4 Enclave Rotation", () => {
+  it("blocks silent line skipping on mixed payroll and blocks demo placeholder recipients", async () => {
+    const defaultLines = parseManifestCsv(DEFAULT_PAYROLL_CSV, { [USDT_BSC]: 18 });
+    const mixedCheck = validateLiveLinesForMode("private_routing", defaultLines);
+    expect(mixedCheck.ok).toBe(false);
+    expect(mixedCheck.skippedLineIds).toEqual(["PAY-01", "PAY-02"]);
+
+    await expect(
+      executeLiveHinkalPayout({ mode: "private_routing", lines: defaultLines }),
+    ).rejects.toThrow(/PAY-01, PAY-02/);
+
+    const samplePrLines = parseManifestCsv(BATCH_PRIVATE_ROUTING_CSV, { [USDT_BSC]: 18 });
+    const placeholderCheck = validateLiveLinesForMode("private_routing", samplePrLines);
+    expect(placeholderCheck.ok).toBe(false);
+    expect(placeholderCheck.placeholderLineIds).toEqual(["PR-B1", "PR-B2"]);
+  });
+
+  it("executeLiveHinkalPayout covers success, timeout + scheduleId resume, and schedule failure", async () => {
+    clearSavedPendingSchedule();
+    const recA = "0x2222222222222222222222222222222222222222";
+    const recB = "0x3333333333333333333333333333333333333333";
+    const csv = [
+      "seq,lineId,payee,method,address,token,amount,memo,salt",
+      `1,PR-1,Alice,private_routing,${recA},${USDT_BSC},0.50,batch,0x${"11".repeat(32)}`,
+      `2,PR-2,Bob,private_routing,${recB},${USDT_BSC},0.50,batch,0x${"22".repeat(32)}`,
+    ].join("\n");
+    const lines = parseManifestCsv(csv, { [USDT_BSC]: 18 });
+    const padAddr = (a: string) => "0x" + a.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+    const halfHex = "0x" + (500_000_000_000_000_000n).toString(16).padStart(64, "0");
+    const wdHash = "0x" + "ee".repeat(32);
+    const depHash = "0x" + "dd".repeat(32);
+    const mockPayloads = [
+      {
+        tx: { hash: wdHash, from: "0xb8d5e90d8baf0650e5b9d6bb988c6dd206f4baad", to: HINKAL_BSC, input: "0x" },
+        receipt: {
+          status: "0x1",
+          transactionHash: wdHash,
+          blockNumber: "0x86b75b8",
+          logs: [
+            { address: USDT_BSC, topics: [TOPIC_TRANSFER, padAddr(HINKAL_BSC), padAddr(recA)], data: halfHex, logIndex: "0x1" },
+            { address: USDT_BSC, topics: [TOPIC_TRANSFER, padAddr(HINKAL_BSC), padAddr(recB)], data: halfHex, logIndex: "0x2" },
+          ],
+        },
+      },
+    ];
+
+    // 1. Success path (pending -> completed + ERC-20 Transfer verified)
+    let polls = 0;
+    const okOutcome = await executeLiveHinkalPayout({
+      mode: "private_routing",
+      lines,
+      delaySeconds: 300,
+      overrides: {
+        connectWallet: async () => ({ provider: null, address: "0x1111111111111111111111111111111111111111", chainId: 56 }),
+        createHinkal: async () => ({
+          deposit: async () => "0x",
+          transfer: async () => "0x",
+          depositAndWithdraw: async () => ({ depositTxHash: depHash, scheduleId: "sched-ok" }),
+          checkSendTransactionStatus: async () => {
+            polls++;
+            if (polls === 1) return { transactions: [{ status: "pending" }] };
+            return { transactions: [{ status: "completed", txHash: wdHash }, { status: "completed", txHash: wdHash }] };
+          },
+        }),
+        fetchWithdrawalPayloads: async () => mockPayloads,
+        pollTimeoutSeconds: 10,
+        pollIntervalMs: 1,
+        sleep: async () => {},
+      },
+    });
+    expect(okOutcome.verifiedComplete).toBe(true);
+    expect(okOutcome.scheduleStatus).toBe("completed");
+    expect(okOutcome.txHashes).toEqual([wdHash]);
+
+    // 2. Timeout path -> returns verifiedComplete: false (NOT green completed), persists scheduleId, resumes cleanly
+    clearSavedPendingSchedule();
+    const timedOutOutcome = await executeLiveHinkalPayout({
+      mode: "private_routing",
+      lines,
+      delaySeconds: 300,
+      overrides: {
+        connectWallet: async () => ({ provider: null, address: "0x1111111111111111111111111111111111111111", chainId: 56 }),
+        createHinkal: async () => ({
+          deposit: async () => "0x",
+          transfer: async () => "0x",
+          depositAndWithdraw: async () => ({ depositTxHash: depHash, scheduleId: "sched-timeout" }),
+          checkSendTransactionStatus: async () => ({ transactions: [{ status: "pending" }] }),
+        }),
+        fetchWithdrawalPayloads: async () => mockPayloads,
+        pollTimeoutSeconds: 0,
+        pollIntervalMs: 1,
+        sleep: async () => {},
+      },
+    });
+    expect(timedOutOutcome.verifiedComplete).toBe(false);
+    expect(timedOutOutcome.timedOut).toBe(true);
+    const saved = loadSavedPendingSchedule();
+    expect(saved?.scheduleId).toBe("sched-timeout");
+    expect(saved?.completed).toBe(false);
+
+    const resumed = await resumeLivePrivateRoutingCheck(saved!, {
+      checkStatus: async () => ({ transactions: [{ status: "completed", txHash: wdHash }] }),
+      fetchWithdrawalPayloads: async () => mockPayloads,
+      pollTimeoutSeconds: 5,
+      pollIntervalMs: 1,
+      sleep: async () => {},
+    });
+    expect(resumed.verifiedComplete).toBe(true);
+    expect(loadSavedPendingSchedule()?.completed).toBe(true);
+
+    // 3. Schedule failure (deposit_failed) MUST reject with error
+    await expect(
+      executeLiveHinkalPayout({
+        mode: "private_routing",
+        lines,
+        delaySeconds: 300,
+        overrides: {
+          connectWallet: async () => ({ provider: null, address: "0x1111111111111111111111111111111111111111", chainId: 56 }),
+          createHinkal: async () => ({
+            deposit: async () => "0x",
+            transfer: async () => "0x",
+            depositAndWithdraw: async () => ({ depositTxHash: depHash, scheduleId: "sched-fail" }),
+            checkSendTransactionStatus: async () => ({ transactions: [{ status: "deposit_failed" }] }),
+          }),
+          pollTimeoutSeconds: 5,
+          pollIntervalMs: 1,
+          sleep: async () => {},
+        },
+      }),
+    ).rejects.toThrow(/deposit_failed/);
+    clearSavedPendingSchedule();
+  });
+
+  it("fetchAndVerifyLiveEnclaveAttestation cross-checks dynamic upstream Sigstore and degrades gracefully if upstream rotated while offline", async () => {
+    const offline = verifyEnclaveAttestation({
+      digestTxt: OFFICIAL_HINKAL_ENCLAVE_SNAPSHOT.digestTxt,
+      bundleJson: OFFICIAL_HINKAL_ENCLAVE_SNAPSHOT.bundleJson,
+    });
+    expect(offline.ok).toBe(true);
+
+    const realJwt20261230 =
+      "eyJhbGciOiJSUzI1NiIsImtpZCI6ImM2OTE2MjFlMjMzNWE5NDZiYTllNmYwYjE2ODk4ZjhkMGY4NTlhZWMiLCJ0eXAiOiJKV1QifQ.eyJhdWQiOiItLS0tLUJFR0lOIFBVQkxJQyBLRVktLS0tLVxuTUZrd0V3WUhLb1pJemowQ0FRWUlLb1pJemowREFRY0RRZ0FFc1ZNK1BxalZ4TWRRN1hyNytMU3BJNEpnbzF1VVxuZFUwNEhCVDErZkFTUzlCRzl6TzlKWWZqSm5FVmxXeVMxTnU2eHpuQWtpUlFxNHdZVi83Wk8vdURDZz09XG4tLS0tLUVORCBQVUJMSUMgS0VZLS0tLS1cbiIsImV4cCI6MTc5ODYxNTY2OSwiaWF0IjoxNzk4NjEyMDY5LCJpc3MiOiJodHRwczovL2NvbmZpZGVudGlhbGNvbXB1dGluZy5nb29nbGVhcGlzLmNvbSIsIm5iZiI6MTc5ODYxMjA2OSwic3ViIjoiaHR0cHM6Ly93d3cuZ29vZ2xlYXBpcy5jb20vY29tcHV0ZS92MS9wcm9qZWN0cy9oZW5jbGF2ZS1wcm9qZWN0L3pvbmVzL3VzLWNlbnRyYWwxLWIvaW5zdGFuY2VzL3Byb2QtZW5jbGF2ZS1hcGktbDR0ciIsImVhdF9ub25jZSI6InZlaWxyb2xsLWNoZWNrLTIwMjYxMjMwIiwiZWF0X3Byb2ZpbGUiOiJodHRwczovL2Nsb3VkLmdvb2dsZS5jb20vY29uZmlkZW50aWFsLWNvbXB1dGluZy9jb25maWRlbnRpYWwtc3BhY2UvZG9jcy9yZWZlcmVuY2UvdG9rZW4tY2xhaW1zIiwic2VjYm9vdCI6dHJ1ZSwib2VtaWQiOjExMTI5LCJod21vZGVsIjoiR0NQX0FNRF9TRVYiLCJzd25hbWUiOiJDT05GSURFTlRJQUxfU1BBQ0UiLCJzd3ZlcnNpb24iOlsiMjYxMjAwIl0sImRiZ3N0YXQiOiJkaXNhYmxlZC1zaW5jZS1ib290Iiwic3VibW9kcyI6eyJjb25maWRlbnRpYWxfc3BhY2UiOnsic3VwcG9ydF9hdHRyaWJ1dGVzIjpbIkxBVEVTVCIsIlNUQUJMRSIsIlVTQUJMRSJdLCJtb25pdG9yaW5nX2VuYWJsZWQiOnsibWVtb3J5IjpmYWxzZX19LCJjb250YWluZXIiOnsiaW1hZ2VfcmVmZXJlbmNlIjoidXMtY2VudHJhbDEtZG9ja2VyLnBrZy5kZXYvaGVuY2xhdmUtcHJvamVjdC9lbmNsYXZlLWFwaS1wcm9kdWN0aW9uL2VuY2xhdmUtYXBpQHNoYTI1NjphMGQ5MTVmMjkwYjY1NGM4ZGU0ZmY1ZmUyYjU5ZGIzNjA4MjkzNDI1NGFmNjg4ODI0NjRmOGNiMDE0M2RkNzUxIiwiaW1hZ2VfZGlnZXN0Ijoic2hhMjU2OmEwZDkxNWYyOTBiNjU0YzhkZTRmZjVmZTJiNTlkYjM2MDgyOTM0MjU0YWY2ODg4MjQ2NGY4Y2IwMTQzZGQ3NTEiLCJyZXN0YXJ0X3BvbGljeSI6Ik5ldmVyIiwiaW1hZ2VfaWQiOiJzaGEyNTY6YjQ3Y2JmMjEzM2E0MzRhY2Q0MmVjNTAxZDJiMTgyMDAyMjVlNjM4ZDY0MTJhNjNhYWJjNGNhNzA2YjJhMmZmMCIsImVudiI6eyJDSVJDVUlUU19CVUNLRVRfTkFNRSI6ImhpbmthbC12ZXJpZmllcnMtdjQiLCJERVBMT1lNRU5UX01PREUiOiJwcm9kdWN0aW9uIiwiR0NQX1BST0pFQ1RfSUQiOiJoZW5jbGF2ZS1wcm9qZWN0IiwiR0NQX1JFR0lPTiI6InVzLWNlbnRyYWwxIiwiSE9TVE5BTUUiOiJwcm9kLWVuY2xhdmUtYXBpLWw0dHIiLCJLTVNfS0VZX05BTUUiOiJwcm9kLWVuY2xhdmUtYXBpLWtleS1zaGExIiwiS01TX0tFWV9SSU5HIjoicHJvZC1lbmNsYXZlLWFwaS1rZXlyaW5nIiwiS01TX0tFWV9WRVJTSU9OIjoiMSIsIk5PREVfT1BUSU9OUyI6Ii0tdXNlLW9wZW5zc2wtY2EiLCJOT0RFX1ZFUlNJT04iOiIyNC4yMi4xIiwiUEFUSCI6Ii91c3IvbG9jYWwvc2JpbjovdXNyL2xvY2FsL2JpbjovdXNyL3NiaW46L3Vzci9iaW46L3NiaW46L2JpbiIsIlBPUlQiOiI4MDAwIiwiV0lGX0FVRElFTkNFIjoiLy9pYW0uZ29vZ2xlYXBpcy5jb20vcHJvamVjdHMvNzM3MTM0MDY2MjkxL2xvY2F0aW9ucy9nbG9iYWwvd29ya2xvYWRJZGVudGl0eVBvb2xzL3Byb2QtZW5jbGF2ZS1hcGktcG9vbC9wcm92aWRlcnMvcHJvZC1lbmNsYXZlLWFwaS1jcy1wcm92aWRlciIsIllBUk5fVkVSU0lPTiI6IjEuMjIuMjIifSwiYXJncyI6WyIvZW50cnlwb2ludC5zaCJdLCJpbWFnZV9zaWduYXR1cmVzIjpbeyJrZXlfaWQiOiI1ZDMwNGI2MjE3NjNhYTkxY2U5ODU2MjE5ZTE4MDJhOWVlMzg3Yjc1NDkxMGJjNmI1YmYwYWU0MmJlZmMyYTg0Iiwic2lnbmF0dXJlIjoiTUVVQ0lRRDVYRzByMHRyMUg5Z2FvOWFPUitjL0lBVENoUzJjMUlpRktRcGZNSkEvNHdJZ0xmQ2dFZk5kRWt4dUxWSnEvK1hlRzdhdjl4U0s3bEFpTUl3YUNKZ0drakU9Iiwic2lnbmF0dXJlX2FsZ29yaXRobSI6IkVDRFNBX1AyNTZfU0hBMjU2In1dfSwiZ2NlIjp7InpvbmUiOiJ1cy1jZW50cmFsMS1iIiwicHJvamVjdF9pZCI6ImhlbmNsYXZlLXByb2plY3QiLCJwcm9qZWN0X251bWJlciI6IjczNzEzNDA2NjI5MSIsImluc3RhbmNlX25hbWUiOiJwcm9kLWVuY2xhdmUtYXBpLWw0dHIiLCJpbnN0YW5jZV9pZCI6Ijg2ODg4Nzk2OTc5NzAyMzE1MzcifX0sImdvb2dsZV9zZXJ2aWNlX2FjY291bnRzIjpbInByb2QtZW5jbGF2ZS1hcGktb3BlcmF0b3JAaGVuY2xhdmUtcHJvamVjdC5pYW0uZ3NlcnZpY2VhY2NvdW50LmNvbSIsInByb2QtZW5jbGF2ZS1hcGktc2FAaGVuY2xhdmUtcHJvamVjdC5pYW0uZ3NlcnZpY2VhY2NvdW50LmNvbSJdfQ.KcO0NxE_4P38QX4I6YDM_461SRzK3z_n90QdvpPILqI8EwtdlKXcb1dXaLuG3-yZDvKp-Sfyyg2DQFEeYaaK37a9RVxTe4Fsoxzcp5nD3_ae75TZdkJFpB_lYu0yrGPjSvN7bwSePVZOR9rJ9QaxYyxvBY-Yc38XFQOsQpZMu3LGGtl_Iop9v7nCUYjudmla8VQ4X60hp7jdr0w5VrEMwqp0zC3UJgb9pfEE8r7_nSxSYcqjOe9qCYow0VtCAUXtQtMSuOJAH2apQ4_EJncPk-5uEZNMvAe6DbZHXbxYi0AGFUzZ6_8hS_ABdQ_jqn2vKd0M4-fdzZiuY8qr452fYA";
+    const pubKeyPem =
+      "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsVM+PqjVxMdQ7Xr7+LSpI4Jgo1uU\ndU04HBT1+fASS9BG9zO9JYfjJnEVlWyS1Nu6xznAkiRQq4wYV/7ZO/uDCg==\n-----END PUBLIC KEY-----";
+
+    const mockFetch: typeof fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/production/digest.txt")) {
+        return new Response(OFFICIAL_HINKAL_ENCLAVE_SNAPSHOT.digestTxt, { status: 200 });
+      }
+      if (url.includes("/production/bundle.json")) {
+        return new Response(OFFICIAL_HINKAL_ENCLAVE_SNAPSHOT.bundleJson, { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({
+          jwt: realJwt20261230,
+          imageDigest: "sha256:a0d915f290b654c8de4ff5fe2b59db36082934254af68882464f8cb0143dd751",
+          nonce: "veilroll-check-20261230",
+          verificationPublicKey: pubKeyPem,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }) as typeof fetch;
+
+    const live = await fetchAndVerifyLiveEnclaveAttestation(offline, {
+      fetchFn: mockFetch,
+      nonce: "veilroll-check-20261230",
+      nowSec: 1798612100,
+    });
+    expect(live.sigstoreSource).toBe("live_upstream_github");
+    expect(live.result.ok).toBe(true);
+    expect(live.result.checks.verificationKeyBoundToAud).toBe(true);
+    expect(live.upstreamSyncPending).toBe(false);
+
+    // If GitHub raw is unreachable and pinned snapshot has an older digest, hardware-valid JWT surfaces amber upstreamSyncPending (not forgery!)
+    const stalePinned = { ...offline, imageDigest: "sha256:" + "d".repeat(64) };
+    const offlineFallbackFetch: typeof fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("raw.githubusercontent.com")) return new Response("offline", { status: 503 });
+      return new Response(
+        JSON.stringify({
+          jwt: realJwt20261230,
+          imageDigest: "sha256:a0d915f290b654c8de4ff5fe2b59db36082934254af68882464f8cb0143dd751",
+          nonce: "veilroll-check-20261230",
+          verificationPublicKey: pubKeyPem,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }) as typeof fetch;
+
+    const rotatedRes = await fetchAndVerifyLiveEnclaveAttestation(stalePinned, {
+      fetchFn: offlineFallbackFetch,
+      nonce: "veilroll-check-20261230",
+      nowSec: 1798612100,
+    });
+    expect(rotatedRes.sigstoreSource).toBe("pinned_snapshot");
+    expect(rotatedRes.result.ok).toBe(false);
+    expect(rotatedRes.upstreamRotated).toBe(true);
+    expect(rotatedRes.upstreamSyncPending).toBe(true);
   });
 });

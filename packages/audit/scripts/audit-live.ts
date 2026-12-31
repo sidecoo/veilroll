@@ -168,6 +168,7 @@ function usage(): string {
     "",
     "Optional CLI flags:",
     "  --history-jsonl <path>    Historical leaf-0 NewCommitment JSONL for full Merkle root check",
+    "  --original-manifest <p>   Pre-split manifest CSV to enforce parentLineId expectedParentTotals",
     "  --root-check-block <n>    Block height for on-chain getRootHash() check (defaults to --to-block)",
     "  --require-root-check      Fail closed (INCOMPLETE) unless leaf-0 root matches on-chain getRootHash()",
     "  --export-bundle <path>    Export whitelisted AuditBundleV2 JSON (raw receipts only, zero secrets)",
@@ -219,11 +220,20 @@ async function main(): Promise<void> {
   const hinkal = opt("hinkal") ?? HINKAL_BSC;
   const requireRootCheck = args.includes("--require-root-check");
   const historyPath = opt("history-jsonl");
+  const originalManifestPath = opt("original-manifest");
   const exportBundlePath = opt("export-bundle");
   const tokenDecimals = parseDecimals(opt("token-decimals"));
 
   const manifestCsv = readFileSync(manifestPath, "utf8");
   const lines = parseManifestCsv(manifestCsv, tokenDecimals);
+  let expectedParentTotals: Record<string, bigint> | undefined;
+  if (originalManifestPath) {
+    const origLines = parseManifestCsv(readFileSync(originalManifestPath, "utf8"), tokenDecimals);
+    expectedParentTotals = {};
+    for (const ol of origLines) {
+      expectedParentTotals[ol.lineId] = (expectedParentTotals[ol.lineId] ?? 0n) + ol.amount;
+    }
+  }
   const rawEnv = JSON.parse(readFileSync(envelopePath, "utf8")) as {
     fields: Omit<AuditFields, "total" | "depositPlan"> & { total: Record<string, string>; depositPlan: Record<string, string> };
     signature: string;
@@ -330,6 +340,7 @@ async function main(): Promise<void> {
     rootCheck,
     requireRootCheck,
     preconditions: { signatureOk, rootOk },
+    ...(expectedParentTotals ? { expectedParentTotals } : {}),
     nullifyingKey,
     spendingPublicKey,
   });

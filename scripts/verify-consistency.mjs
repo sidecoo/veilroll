@@ -86,10 +86,11 @@ if (!fs.existsSync(distHeadersPath)) {
   const hdr = fs.readFileSync(distHeadersPath, "utf8");
   const hasSplitDirective = hdr.includes("! Content-Security-Policy");
   const hasOfflineStrict = hdr.includes("/offline.html") && hdr.includes("connect-src 'none'");
-  const hasPayAllowlist = hdr.includes("/pay") && hdr.includes("https://api.hinkal.io");
+  const hasPayAllowlist =
+    hdr.includes("/pay") && hdr.includes("https://api.hinkal.io") && hdr.includes("https://raw.githubusercontent.com");
   const hasFrameDeny = hdr.includes("X-Frame-Options: DENY");
   if (hasSplitDirective && hasOfflineStrict && hasPayAllowlist && hasFrameDeny) {
-    pass("dist/_headers contains split CSP (! Content-Security-Policy), strict /offline.html connect-src 'none', allowlisted /pay, & X-Frame-Options: DENY");
+    pass("dist/_headers contains split CSP (! Content-Security-Policy), strict /offline.html connect-src 'none', allowlisted /pay (Hinkal + upstream Sigstore raw), & X-Frame-Options: DENY");
   } else {
     fail("dist/_headers split CSP", "Missing ! Content-Security-Policy, /offline.html connect-src 'none', /pay allowlist, or X-Frame-Options: DENY");
   }
@@ -133,12 +134,9 @@ if (fs.existsSync(distAssetsDir)) {
   }
 }
 
-// 3. Forbidden string scan (both backslash AND forward-slash private paths + AI/TTS self-disclosure guard)
+// 3. Hygiene & private-path scan (both backslash AND forward-slash private paths + legacy repo link guard)
 const forbiddenPatterns = [
   { name: "Legacy boowenchen/veilroll link", re: /boowenchen\/veilroll/i },
-  { name: "AI attribution footer", re: /co-authored-by:\s*(claude|gpt|gemini|openai|anthropic)/i },
-  { name: "AI generation credit", re: /generated (with|by) (claude|gpt|gemini|antigravity)/i },
-  { name: "TTS / synthesized voiceover self-disclosure", re: /\b(synthesized\s+[^.\n]*voiceover|edge-tts|ai\s+voiceover|tts\s+narration)\b/i },
   { name: "Private Windows drive path", re: /[A-Z]:[\\/](AI|Users)[\\/]/ },
   { name: "Local secrets key path", re: /secrets\/(period|contractor)-2026-12-18/i },
 ];

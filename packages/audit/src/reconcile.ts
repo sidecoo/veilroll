@@ -651,7 +651,13 @@ export async function reconcile(input: ReconcileInput): Promise<ReconcileReport>
     parentLineSummary = [];
     for (const pid of [...allParentIds].sort()) {
       const g = groups.get(pid);
-      const expectedTotalWei = input.expectedParentTotals?.[pid] ?? (g ? g.childLines.reduce((s, l) => s + l.amount, 0n) : 0n);
+      const hasExplicitExpected = input.expectedParentTotals !== undefined && Object.prototype.hasOwnProperty.call(input.expectedParentTotals, pid);
+      if (!hasExplicitExpected && g) {
+        warnings.push(
+          `parentLineId ${pid}: expectedParentTotals not provided; expected total inferred from manifest child legs (pass --original-manifest / expectedParentTotals to verify against pre-split salaries)`,
+        );
+      }
+      const expectedTotalWei = hasExplicitExpected ? input.expectedParentTotals![pid]! : g ? g.childLines.reduce((s, l) => s + l.amount, 0n) : 0n;
       if (!g) {
         const why = `parentLineId ${pid}: expected ${expectedTotalWei} wei but no split legs were present in manifest`;
         fail(why);

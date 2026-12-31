@@ -108,8 +108,8 @@
     "kind": "test",
     "chain": "bsc",
     "ref": "packages/runner/test/runner.test.ts",
-    "what": "@veilroll/runner Vitest suite: 46/46 tests passing across 4 files (exclusive O_CREAT|O_EXCL lockfile, verified-tx crash recovery, strict Private Routing checkScheduledStatus polling & ERC-20 Transfer verification with negative tests blocking early success on pending/unmatched withdrawals, run-v6-batch-pr.ts fresh-payer multi-recipient batch quote/receipt verification, dual-armed gate, cumulative totalMax & 6-UTXO caps, fsync schema-validated journal)",
-    "at": "2026-12-30T06:41:00Z"
+    "what": "@veilroll/runner Vitest suite: 48/48 tests passing across 4 files (exclusive O_CREAT|O_EXCL lockfile, verified-tx crash recovery, strict Private Routing checkScheduledStatus polling + deposit_failed handling + scheduled journal persistence + pure-PR skip of redundant deposit/refund + ERC-20 Transfer verification, run-v6-batch-pr.ts mandatory --recipients / nonce===0 / fsync WAL + --resume / merged-withdrawal verification, dual-armed gate, cumulative totalMax & 6-UTXO caps, fsync schema-validated journal)",
+    "at": "2026-12-31T00:45:00Z"
   },
   {
     "kind": "test",
@@ -122,8 +122,8 @@
     "kind": "test",
     "chain": "bsc",
     "ref": "apps/web/src/__tests__/app.test.tsx",
-    "what": "@veilroll/web Vitest suite: 21/21 tests passing (Executive Overview 3-perspective switcher, Live /pay Console with lazy @hinkal/common@0.4.2 & parentLineId executable split CSV compiler, dual built-in BSC mainnet bundles 12/18 4-tx + 12/24 PR-01 2-tx with 6 tamper attacks, standalone air-gapped /offline.html app with connect-src none, split CSP _headers check, real L001 v1 & v2 slips, local EIP-191 signing, zero duplicate crypto / zero CDNs)",
-    "at": "2026-12-30T06:46:00Z"
+    "what": "@veilroll/web Vitest suite: 24/24 tests passing (Executive Overview 3-perspective switcher, Live /pay Console with lazy @hinkal/common@0.4.2, mixed-manifest & placeholder guards, polling/timeout/resume + ERC-20 receipt checks, dynamic upstream Layer-4 Enclave rotation verification, dual built-in BSC mainnet bundles 12/18 4-tx + 12/24 PR-01 2-tx with 6 tamper attacks, standalone air-gapped /offline.html app with connect-src none, split CSP _headers check, real L001 v1 & v2 slips, local EIP-191 signing, zero duplicate crypto / zero CDNs)",
+    "at": "2026-12-31T00:45:00Z"
   },
   {
     "kind": "audit",
@@ -199,8 +199,8 @@
     "kind": "audit",
     "chain": "bsc",
     "ref": "packages/core/src/sigstore.ts",
-    "what": "4-layer Hinkal-API-Enclave hardware trust chain verifier: offline Fulcio Intermediate CA (ECDSA P-384/SHA-384), Rekor v1 SET (ECDSA P-256/SHA-256), leaf P-256 + enclave-api-attestation.yml workflow SAN on the live 2026-12-30 production snapshot (image sha256:a0d915f290b654c8de4ff5fe2b59db36082934254af68882464f8cb0143dd751, commit 9d83069b6f6ac86e405d2b9530dda2eb9ebf457d, Rekor logIndex 4,629,417,938) plus Layer 4 live GCP Confidential Space AMD SEV RS256 WebCrypto JWT cross-binding",
-    "at": "2026-12-30T06:40:00Z"
+    "what": "4-layer Hinkal-API-Enclave hardware trust chain verifier: offline Fulcio Intermediate CA (ECDSA P-384/SHA-384), Rekor v1 SET (ECDSA P-256/SHA-256), leaf P-256 + enclave-api-attestation.yml workflow SAN on the live 2026-12-30 production snapshot (image sha256:a0d915f290b654c8de4ff5fe2b59db36082934254af68882464f8cb0143dd751, commit 9d83069b6f6ac86e405d2b9530dda2eb9ebf457d, Rekor logIndex 4,629,417,938) plus Layer 4 live GCP Confidential Space AMD SEV RS256 WebCrypto JWT cross-binding with JWT aud verificationPublicKey check and dynamic upstream Hinkal-API-Enclave/main rotation resilience",
+    "at": "2026-12-31T00:45:00Z"
   },
   {
     "kind": "audit",
@@ -255,8 +255,8 @@
     "kind": "proof",
     "chain": "bsc",
     "ref": "packages/runner/src/run-v6-batch-pr.ts",
-    "what": "v6 fresh-payer multi-recipient (1->2..5) standard-denomination Hinkal Private Routing batch script with live BSC mainnet quote verified ($0.0820 total net fee for 2x 0.50 USDT), retired-payer refusal guard, full checkSendTransactionStatus + ERC-20 Transfer receipt verification, and idempotent evidence.json updater",
-    "at": "2026-12-30T06:40:00Z"
+    "what": "v6 fresh-payer multi-recipient (1->2..5) standard-denomination Hinkal Private Routing batch script with mandatory --recipients on --execute, fresh-payer nonce===0 & historical-recipient guards, fsync WAL + read-only --resume recovery, merged-tx & split-tx ERC-20 Transfer verification, and idempotent evidence.json updater",
+    "at": "2026-12-31T00:45:00Z"
   },
   {
     "kind": "proof",
@@ -276,14 +276,14 @@
     "kind": "audit",
     "chain": "bsc",
     "ref": "docs/UPSTREAM-HINKAL-PR.md",
-    "what": "Constructive upstream Pull Request draft for Hinkal-Protocol/Hinkal-API-Enclave contributing a zero-dependency 4-layer Sigstore x GCP AMD SEV verification script, enclave-api-attestation.yml & GCP_AMD_SEV doc alignment, and private maintainer notes",
-    "at": "2026-12-30T06:45:00Z"
+    "what": "Submitted public Pull Request #4 on Hinkal-Protocol/Hinkal-API-Enclave contributing a zero-dependency Node 20+ verifier (examples/verify-enclave.mjs) checking Sigstore leaf signature, live GCP Confidential Space RS256 JWT, aud verificationPublicKey binding, and imageDigest parity",
+    "at": "2026-12-31T00:45:00Z"
   },
   {
     "kind": "audit",
     "chain": "bsc",
     "ref": ".github/workflows/ci.yml",
-    "what": "GitHub Actions CI pipeline running typecheck, all 278 tests across 5 packages, static multi-entry web build, and verify-consistency.mjs on Node 22",
-    "at": "2026-12-30T06:46:00Z"
+    "what": "GitHub Actions CI pipeline running typecheck, all 283 tests across 5 packages, static multi-entry web build, and verify-consistency.mjs on Node 22",
+    "at": "2026-12-31T00:45:00Z"
   }
 ]

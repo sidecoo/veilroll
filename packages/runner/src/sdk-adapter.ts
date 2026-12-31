@@ -21,6 +21,28 @@ export interface SdkHandle {
   dispose(): void;
 }
 
+export function normalizeScheduledTxStatus(
+  txs: { status?: string; txHash?: string; transactionHash?: string }[],
+): { status: string; txHashes: string[] } {
+  const txHashes = txs
+    .map((item) => item?.txHash ?? item?.transactionHash)
+    .filter((h): h is string => typeof h === "string" && h.length > 0);
+  const statuses = txs.map((item) => String(item?.status ?? "pending").toLowerCase());
+  let status = "pending";
+  if (statuses.some((s) => /fail|revert|error/i.test(s))) {
+    status = statuses.find((s) => /fail|revert|error/i.test(s)) ?? "failed";
+  } else if (
+    txs.length > 0 &&
+    txHashes.length === txs.length &&
+    statuses.every((s) => s === "completed" || s === "success" || s === "confirmed")
+  ) {
+    status = "completed";
+  } else if (statuses.length > 0) {
+    status = statuses[0]!;
+  }
+  return { status, txHashes };
+}
+
 /** The returned object is a LiveAdapter; dry-run code receives it typed as DryRunAdapter only. */
 export async function createSdkAdapter(signer: Signer, cfg: RunnerConfig): Promise<SdkHandle> {
   const { prepareEthersHinkal } = req("@hinkal/common/providers/prepareEthersHinkal");
@@ -107,19 +129,7 @@ export async function createSdkAdapter(signer: Signer, cfg: RunnerConfig): Promi
       async checkScheduledStatus(scheduleId) {
         const res = await hinkal.checkSendTransactionStatus(scheduleId);
         const txs = Array.isArray(res?.transactions) ? res.transactions : [];
-        const txHashes = txs
-          .map((item: { txHash?: string; transactionHash?: string }) => item?.txHash ?? item?.transactionHash)
-          .filter((h: unknown): h is string => typeof h === "string" && h.length > 0);
-        const statuses = txs.map((item: { status?: string }) => String(item?.status ?? "pending").toLowerCase());
-        let status = "pending";
-        if (statuses.some((s: string) => s === "failed" || s === "reverted" || s === "error")) {
-          status = "failed";
-        } else if (txs.length > 0 && txHashes.length === txs.length && statuses.every((s: string) => s === "completed" || s === "success" || s === "confirmed")) {
-          status = "completed";
-        } else if (statuses.length > 0) {
-          status = statuses[0]!;
-        }
-        return { status, txHashes };
+        return normalizeScheduledTxStatus(txs);
       },
     };
     return {

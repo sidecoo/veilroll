@@ -81,6 +81,7 @@ export function sortedLines(lines: ManifestLine[]): ManifestLine[] {
 export function plan(cfg: RunnerConfig, lines: ManifestLine[]): Plan {
   const { total, shieldedTotal, fees, shieldedFees } = checkLimits(cfg, lines);
   const ls = sortedLines(lines);
+  const purePrivateRouting = ls.length > 0 && ls.every((l) => l.method === "private_routing");
   return {
     mode: "plan",
     period: cfg.period,
@@ -89,21 +90,25 @@ export function plan(cfg: RunnerConfig, lines: ManifestLine[]): Plan {
     publicLines: ls.filter((l) => l.method === "public").length,
     privateRoutingLines: ls.filter((l) => l.method === "private_routing").length,
     total,
-    depositAmount: cfg.depositAmount,
+    depositAmount: purePrivateRouting ? 0n : cfg.depositAmount,
     estimatedFees: fees,
-    refundFeeReserve: cfg.refundFeeReserve,
-    headroom: cfg.depositAmount - shieldedTotal - shieldedFees - (shieldedTotal > 0n ? cfg.refundFeeReserve : 0n),
+    refundFeeReserve: purePrivateRouting ? 0n : cfg.refundFeeReserve,
+    headroom: purePrivateRouting
+      ? 0n
+      : cfg.depositAmount - shieldedTotal - shieldedFees - (shieldedTotal > 0n ? cfg.refundFeeReserve : 0n),
     limits: cfg.limits,
-    steps: ["deposit", ...ls.map((l) => `line ${l.seq} ${l.lineId} ${l.method}`), "refund"],
+    steps: purePrivateRouting
+      ? ls.map((l) => `line ${l.seq} ${l.lineId} ${l.method}`)
+      : ["deposit", ...ls.map((l) => `line ${l.seq} ${l.lineId} ${l.method}`), "refund"],
     spreadMinutes: cfg.spreadMinutes ?? 0,
     spreadEnforcementNote:
       "Advisory planning schedule only: live runner executes sequentially on operator invocation and does not sleep or run a background scheduler.",
     privacyFirewall: evaluatePrivacyFirewall({
       lines: ls,
-      depositAmount: cfg.depositAmount,
+      depositAmount: purePrivateRouting ? total + fees : cfg.depositAmount,
       estimatedFees: fees,
       feeBps: cfg.feeEstimate.bps,
-      publicRefundToPayer: true,
+      publicRefundToPayer: !purePrivateRouting,
       publicTreasuryFunding: true,
       depositToFirstSpendMinutes: cfg.depositToFirstSpendMinutes ?? 0,
       spreadMinutes: cfg.spreadMinutes ?? 0,
@@ -218,7 +223,13 @@ export function assertArmed(cfg: RunnerConfig, env: Record<string, string | unde
 }
 
 export function stepsFor(lines: ManifestLine[]): StepId[] {
-  return [{ kind: "deposit", id: "deposit" }, ...sortedLines(lines).map((l) => ({ kind: "line" as const, id: l.lineId })), { kind: "refund", id: "refund" }];
+  const sorted = sortedLines(lines);
+  const lineSteps = sorted.map((l) => ({ kind: "line" as const, id: l.lineId }));
+  // Pure Private Routing batches route directly via DepositOnChainUtxos; skip redundant pool deposit & public refund.
+  if (sorted.length > 0 && sorted.every((l) => l.method === "private_routing")) {
+    return lineSteps;
+  }
+  return [{ kind: "deposit", id: "deposit" }, ...lineSteps, { kind: "refund", id: "refund" }];
 }
 
 export async function runLive(d: LiveDeps): Promise<LiveReport> {
@@ -359,6 +370,16 @@ export async function runLive(d: LiveDeps): Promise<LiveReport> {
           prDepositTxHash = pr.depositTxHash;
           prScheduleId = pr.scheduleId;
 
+          // Persist depositTxHash & scheduleId immediately before waiting/polling so operators never lose recovery handles.
+          journal.append({
+            t: "scheduled",
+            step: s,
+            attempt,
+            depositTxHash: pr.depositTxHash,
+            scheduleId: pr.scheduleId,
+            ts: now().toISOString(),
+          });
+
           // Step 1: Confirm the opening DepositOnChainUtxos transaction first.
           const depConf = await chain.waitConfirmed(pr.depositTxHash, cfg.confirmations);
           if (!depConf) {
@@ -396,8 +417,7 @@ export async function runLive(d: LiveDeps): Promise<LiveReport> {
             while (Date.now() <= deadline) {
               const polled = await adapter.checkScheduledStatus(pr.scheduleId);
               lastStatus = polled.status;
-              const lowerStatus = polled.status.toLowerCase();
-              if (lowerStatus === "failed" || lowerStatus === "reverted" || lowerStatus === "error") {
+              if (/fail|revert|error/i.test(polled.status)) {
                 throw new Error(
                   `private_routing schedule ${pr.scheduleId} failed before withdrawal completion (status: ${polled.status})`,
                 );

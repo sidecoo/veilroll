@@ -6,13 +6,37 @@
  * - Even on `/` and `/pay`, `@hinkal/common@0.4.2` is loaded strictly via dynamic `import()`
  *   only when the user explicitly requests a live BSC Mainnet quote or wallet execution.
  */
-import { BrowserProvider, Contract, JsonRpcProvider, formatEther, formatUnits, getAddress, isAddress } from "ethers";
+import { BrowserProvider, Contract, JsonRpcProvider, formatEther, formatUnits, getAddress } from "ethers";
 import {
   DEPOSIT_ON_CHAIN_UTXOS_BSC,
   HINKAL_BSC,
   USDT_BSC,
+  parseHinkalTx,
   type ManifestLine,
+  type RpcReceipt,
+  type RpcTx,
 } from "@veilroll/core/src/index.js";
+import {
+  DEMO_PLACEHOLDER_RECIPIENTS,
+  PENDING_PR_STORAGE_KEY,
+  clearSavedPendingSchedule,
+  loadSavedPendingSchedule,
+  savePendingSchedule,
+  validateLiveLinesForMode,
+  type ModeCompatibilityCheck,
+  type SavedPendingSchedule,
+} from "./livePayGuards";
+
+export {
+  DEMO_PLACEHOLDER_RECIPIENTS,
+  PENDING_PR_STORAGE_KEY,
+  clearSavedPendingSchedule,
+  loadSavedPendingSchedule,
+  savePendingSchedule,
+  validateLiveLinesForMode,
+  type ModeCompatibilityCheck,
+  type SavedPendingSchedule,
+};
 
 export const BSC_CHAIN_ID = 56;
 export const BSC_PUBLIC_RPCS = [
@@ -40,7 +64,16 @@ export interface LiveBscQuote {
 }
 
 export interface LiveExecutionProgress {
-  stage: "connecting" | "switching_chain" | "loading_sdk" | "proving" | "broadcasting" | "polling" | "completed";
+  stage:
+    | "connecting"
+    | "switching_chain"
+    | "loading_sdk"
+    | "proving"
+    | "broadcasting"
+    | "polling"
+    | "verifying"
+    | "timeout"
+    | "completed";
   message: string;
 }
 
@@ -52,6 +85,50 @@ export interface LiveExecutionOutcome {
   scheduleStatus?: string;
   txHashes: string[];
   recipientCount: number;
+  /** True ONLY when all expected payouts (and ERC-20 Transfers for Private Routing) are confirmed & verified. */
+  verifiedComplete: boolean;
+  /** True when polling exceeded delaySeconds + 300s before all withdrawals confirmed; scheduleId is saved for resume. */
+  timedOut?: boolean;
+  /** Human-readable status summary (never falsely claims completion while pending). */
+  statusDetail: string;
+}
+
+export interface BrowserHinkalLike {
+  deposit: (
+    chainId: number,
+    erc20Addresses: string[],
+    amounts: bigint[],
+    isRelayed: boolean,
+    returnTxData: boolean,
+  ) => Promise<unknown>;
+  transfer: (
+    chainId: number,
+    erc20Addresses: string[],
+    amounts: bigint[],
+    recipient: string,
+    feeToken: string,
+  ) => Promise<unknown>;
+  depositAndWithdraw: (
+    chainId: number,
+    erc20Address: string,
+    recipientAmounts: bigint[],
+    recipientAddresses: string[],
+    txCompletionTime?: number,
+  ) => Promise<{ depositTxHash?: string; scheduleId?: string }>;
+  checkSendTransactionStatus: (scheduleId: string) => Promise<{
+    transactions?: { status?: string; txHash?: string | null; transactionHash?: string | null }[];
+  }>;
+}
+
+export interface LiveExecutionTestOverrides {
+  connectWallet?: (
+    onProgress?: (p: LiveExecutionProgress) => void,
+  ) => Promise<{ provider: BrowserProvider | null; address: string; chainId: number }>;
+  createHinkal?: (signer: unknown) => Promise<BrowserHinkalLike>;
+  fetchWithdrawalPayloads?: (txHashes: string[]) => Promise<{ tx: RpcTx; receipt: RpcReceipt }[]>;
+  pollTimeoutSeconds?: number;
+  pollIntervalMs?: number;
+  sleep?: (ms: number) => Promise<void>;
 }
 
 const ceilDiv = (a: bigint, b: bigint): bigint => (a % b === 0n ? a / b : a / b + 1n);
@@ -68,6 +145,74 @@ async function getWorkingBscProvider(): Promise<{ provider: JsonRpcProvider; rpc
     }
   }
   throw new Error(`Unable to reach public BSC RPC endpoints: ${(lastErr as Error)?.message ?? "network error"}`);
+}
+
+async function fetchWithdrawalPayloadsFromPublicRpc(txHashes: string[]): Promise<{ tx: RpcTx; receipt: RpcReceipt }[]> {
+  let lastErr: unknown;
+  for (const url of BSC_PUBLIC_RPCS) {
+    try {
+      const rpc = async (method: string, params: unknown[]) => {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        });
+        const j = (await res.json()) as { result?: unknown; error?: { message?: string } };
+        if (j.error) throw new Error(j.error.message ?? "RPC error");
+        return j.result;
+      };
+      const out: { tx: RpcTx; receipt: RpcReceipt }[] = [];
+      for (const h of txHashes) {
+        const tx = (await rpc("eth_getTransactionByHash", [h])) as RpcTx | null;
+        const receipt = (await rpc("eth_getTransactionReceipt", [h])) as RpcReceipt | null;
+        if (!tx || !receipt || !receipt.blockNumber) {
+          throw new Error(`Withdrawal receipt not confirmed yet for ${h}`);
+        }
+        out.push({ tx, receipt });
+      }
+      return out;
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw new Error(`Unable to fetch withdrawal receipts from BSC RPC: ${(lastErr as Error)?.message ?? "pending"}`);
+}
+
+/** Verifies every expected recipient received an exact ERC-20 Transfer(Hinkal -> recipient, amountWei) across the withdrawal receipts. */
+export function verifyBrowserWithdrawalTransfers(
+  expected: { address: string; amountWei: bigint; lineId?: string }[],
+  payloads: { tx: RpcTx; receipt: RpcReceipt }[],
+): { ok: boolean; matchedCount: number; missing: string[] } {
+  const parsed = payloads.map((p) => parseHinkalTx(p.tx, p.receipt, HINKAL_BSC));
+  const used = new Set<string>();
+  const missing: string[] = [];
+  let matchedCount = 0;
+
+  for (const exp of expected) {
+    let found = false;
+    for (const wd of parsed) {
+      if (!wd.success || !wd.toHinkal) continue;
+      for (const leg of wd.payouts) {
+        const key = `${wd.txHash.toLowerCase()}:${leg.logIndex}`;
+        if (used.has(key)) continue;
+        if (
+          leg.to.toLowerCase() === exp.address.toLowerCase() &&
+          leg.token.toLowerCase() === USDT_BSC.toLowerCase() &&
+          leg.amount === exp.amountWei
+        ) {
+          used.add(key);
+          matchedCount++;
+          found = true;
+          break;
+        }
+      }
+      if (found) break;
+    }
+    if (!found) {
+      missing.push(`${exp.lineId ?? exp.address} (${formatUnits(exp.amountWei, 18)} USDT)`);
+    }
+  }
+  return { ok: missing.length === 0 && matchedCount === expected.length, matchedCount, missing };
 }
 
 /**
@@ -162,9 +307,159 @@ export async function connectBscWallet(onProgress?: (p: LiveExecutionProgress) =
   return { provider, address, chainId };
 }
 
+async function pollAndVerifyPrivateRoutingSchedule(args: {
+  scheduleId: string;
+  depositTxHash: string;
+  payerAddress: string;
+  delaySeconds: number;
+  expectedRecipients: { lineId: string; address: string; amountWei: bigint }[];
+  checkStatus: BrowserHinkalLike["checkSendTransactionStatus"];
+  fetchPayloads: (txHashes: string[]) => Promise<{ tx: RpcTx; receipt: RpcReceipt }[]>;
+  pollTimeoutSeconds: number;
+  pollIntervalMs: number;
+  sleep: (ms: number) => Promise<void>;
+  onProgress?: (p: LiveExecutionProgress) => void;
+}): Promise<LiveExecutionOutcome> {
+  const deadline = Date.now() + args.pollTimeoutSeconds * 1000;
+  let scheduleStatus = "pending";
+  let uniqueHashes: string[] = [];
+
+  while (Date.now() <= deadline) {
+    const st = await args.checkStatus(args.scheduleId);
+    const txs = Array.isArray(st?.transactions) ? st.transactions : [];
+    const statuses = txs.map((item) => String(item?.status ?? "pending"));
+    if (statuses.some((s) => /fail|revert|error/i.test(s))) {
+      throw new Error(
+        `Private Routing schedule ${args.scheduleId} failed (statuses: ${statuses.join(", ")}; depositTxHash: ${args.depositTxHash}). Do not re-send without checking BscScan.`,
+      );
+    }
+    if (statuses.length > 0) scheduleStatus = statuses[0]!;
+
+    const rawHashes = txs
+      .map((item) => item?.txHash ?? item?.transactionHash)
+      .filter((h): h is string => typeof h === "string" && h.length > 0 && h.toLowerCase() !== args.depositTxHash.toLowerCase());
+    uniqueHashes = [...new Set(rawHashes.map((h) => h.toLowerCase()))].map(
+      (low) => rawHashes.find((orig) => orig.toLowerCase() === low)!,
+    );
+
+    const allTerminalOk =
+      txs.length > 0 && statuses.every((s) => /^(completed|success|confirmed)$/i.test(s.trim()));
+
+    if (uniqueHashes.length > 0 && (rawHashes.length >= args.expectedRecipients.length || allTerminalOk)) {
+      args.onProgress?.({
+        stage: "verifying",
+        message: `Verifying on-chain ERC-20 Transfer receipts for ${args.expectedRecipients.length} recipient(s)...`,
+      });
+      try {
+        const payloads = await args.fetchPayloads(uniqueHashes);
+        const ver = verifyBrowserWithdrawalTransfers(args.expectedRecipients, payloads);
+        if (ver.ok) {
+          savePendingSchedule({
+            scheduleId: args.scheduleId,
+            depositTxHash: args.depositTxHash,
+            payerAddress: args.payerAddress,
+            delaySeconds: args.delaySeconds,
+            submittedAtUtc: new Date().toISOString(),
+            recipients: args.expectedRecipients.map((r) => ({
+              lineId: r.lineId,
+              address: r.address,
+              amountWei: r.amountWei.toString(),
+            })),
+            completed: true,
+          });
+          args.onProgress?.({
+            stage: "completed",
+            message: `Verified ${ver.matchedCount}/${args.expectedRecipients.length} ERC-20 withdrawal transfers on BSC Mainnet.`,
+          });
+          return {
+            mode: "private_routing",
+            payerAddress: args.payerAddress,
+            depositTxHash: args.depositTxHash,
+            scheduleId: args.scheduleId,
+            scheduleStatus: "completed",
+            txHashes: uniqueHashes,
+            recipientCount: args.expectedRecipients.length,
+            verifiedComplete: true,
+            statusDetail: `All ${ver.matchedCount}/${args.expectedRecipients.length} ERC-20 Transfer receipts verified on BSC Mainnet.`,
+          };
+        }
+        if (allTerminalOk && rawHashes.length >= args.expectedRecipients.length) {
+          throw new Error(
+            `Schedule ${args.scheduleId} reported completed, but ERC-20 Transfer verification failed for: ${ver.missing.join(", ")}`,
+          );
+        }
+      } catch (e) {
+        if ((e as Error).message.includes("ERC-20 Transfer verification failed")) throw e;
+        // Receipt may still be propagating across public RPCs; keep polling until deadline
+      }
+    }
+
+    if (Date.now() + args.pollIntervalMs > deadline) break;
+    await args.sleep(args.pollIntervalMs);
+  }
+
+  args.onProgress?.({
+    stage: "timeout",
+    message: `Polling timed out after ${args.pollTimeoutSeconds}s (status: ${scheduleStatus}). Schedule ${args.scheduleId} is saved locally — click Re-check Schedule Status instead of re-depositing.`,
+  });
+  return {
+    mode: "private_routing",
+    payerAddress: args.payerAddress,
+    depositTxHash: args.depositTxHash,
+    scheduleId: args.scheduleId,
+    scheduleStatus,
+    txHashes: uniqueHashes,
+    recipientCount: args.expectedRecipients.length,
+    verifiedComplete: false,
+    timedOut: true,
+    statusDetail: `Deposit confirmed (${args.depositTxHash.slice(0, 10)}…), but withdrawal verification is still ${scheduleStatus} after ${args.pollTimeoutSeconds}s. Use Re-check Schedule Status with scheduleId ${args.scheduleId} — do NOT re-submit.`,
+  };
+}
+
+/**
+ * Re-checks a previously submitted Private Routing scheduleId without connecting a wallet or re-depositing.
+ */
+export async function resumeLivePrivateRoutingCheck(
+  saved: SavedPendingSchedule,
+  opts?: {
+    checkStatus?: BrowserHinkalLike["checkSendTransactionStatus"];
+    fetchWithdrawalPayloads?: (txHashes: string[]) => Promise<{ tx: RpcTx; receipt: RpcReceipt }[]>;
+    pollTimeoutSeconds?: number;
+    pollIntervalMs?: number;
+    sleep?: (ms: number) => Promise<void>;
+    onProgress?: (p: LiveExecutionProgress) => void;
+  },
+): Promise<LiveExecutionOutcome> {
+  let checkStatus = opts?.checkStatus;
+  if (!checkStatus) {
+    opts?.onProgress?.({ stage: "loading_sdk", message: "Loading @hinkal/common status client (read-only, no wallet needed)..." });
+    const { Hinkal } = await import("@hinkal/common");
+    const client = new Hinkal();
+    checkStatus = (id: string) => client.checkSendTransactionStatus(id);
+  }
+  const expectedRecipients = saved.recipients.map((r) => ({
+    lineId: r.lineId,
+    address: r.address,
+    amountWei: BigInt(r.amountWei),
+  }));
+  return pollAndVerifyPrivateRoutingSchedule({
+    scheduleId: saved.scheduleId,
+    depositTxHash: saved.depositTxHash,
+    payerAddress: saved.payerAddress,
+    delaySeconds: saved.delaySeconds,
+    expectedRecipients,
+    checkStatus,
+    fetchPayloads: opts?.fetchWithdrawalPayloads ?? fetchWithdrawalPayloadsFromPublicRpc,
+    pollTimeoutSeconds: opts?.pollTimeoutSeconds ?? Math.max(60, saved.delaySeconds + 300),
+    pollIntervalMs: opts?.pollIntervalMs ?? 4_000,
+    sleep: opts?.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
+    onProgress: opts?.onProgress,
+  });
+}
+
 /**
  * Executes live Hinkal transactions directly from the user's browser wallet via lazy-loaded `@hinkal/common@0.4.2`:
- * - `private_routing`: 1-tx multi-recipient `depositAndWithdraw` via `DepositOnChainUtxos` (`0x5c67…02B0`) + status polling
+ * - `private_routing`: 1-tx multi-recipient `depositAndWithdraw` via `DepositOnChainUtxos` (`0x5c67…02B0`) + schedule persistence + ERC-20 receipt verification
  * - `deposit`: shield USDT into Hinkal (`0x7cb6…Cfa4`)
  * - `transfer`: private Shielded→Shielded stealth transfer
  */
@@ -174,15 +469,28 @@ export async function executeLiveHinkalPayout(args: {
   depositAmountWei?: bigint;
   delaySeconds?: number;
   onProgress?: (p: LiveExecutionProgress) => void;
+  overrides?: LiveExecutionTestOverrides;
 }): Promise<LiveExecutionOutcome> {
-  const { provider, address } = await connectBscWallet(args.onProgress);
-  const signer = await provider.getSigner();
+  // Fail closed BEFORE connecting wallet or loading SDK if manifest contains unsupported lines or demo placeholders
+  const compat = validateLiveLinesForMode(args.mode, args.lines);
+  if (!compat.ok) {
+    throw new Error(compat.error ?? "Manifest is incompatible with the selected Hinkal execution mode.");
+  }
+
+  const doConnect = args.overrides?.connectWallet ?? connectBscWallet;
+  const { provider, address } = await doConnect(args.onProgress);
+  const signer = provider ? await provider.getSigner() : null;
 
   args.onProgress?.({ stage: "loading_sdk", message: "Loading @hinkal/common@0.4.2 & preparing Hinkal shielded keys..." });
-  const { prepareEthersHinkal } = await import("@hinkal/common/providers/prepareEthersHinkal");
-  const hinkal = await prepareEthersHinkal(signer as unknown as Parameters<typeof prepareEthersHinkal>[0], {
-    generateProofRemotely: false,
-  });
+  let hinkal: BrowserHinkalLike;
+  if (args.overrides?.createHinkal) {
+    hinkal = await args.overrides.createHinkal(signer);
+  } else {
+    const { prepareEthersHinkal } = await import("@hinkal/common/providers/prepareEthersHinkal");
+    hinkal = (await prepareEthersHinkal(signer as unknown as Parameters<typeof prepareEthersHinkal>[0], {
+      generateProofRemotely: false,
+    })) as unknown as BrowserHinkalLike;
+  }
 
   if (args.mode === "deposit") {
     const amt = args.depositAmountWei ?? args.lines.reduce((s, l) => s + l.amount, 0n);
@@ -191,70 +499,98 @@ export async function executeLiveHinkalPayout(args: {
     const tx = await hinkal.deposit(BSC_CHAIN_ID, [USDT_BSC], [amt], false, false);
     const txHash = typeof tx === "string" ? tx : String((tx as { hash?: string; transactionHash?: string })?.hash ?? "");
     args.onProgress?.({ stage: "completed", message: "Shield deposit submitted to BSC Mainnet." });
-    return { mode: "deposit", payerAddress: address, txHashes: txHash ? [txHash] : [], recipientCount: 1 };
+    return {
+      mode: "deposit",
+      payerAddress: address,
+      txHashes: txHash ? [txHash] : [],
+      recipientCount: 1,
+      verifiedComplete: Boolean(txHash),
+      statusDetail: txHash ? `Shield deposit broadcast (${txHash.slice(0, 10)}…).` : "Deposit submitted without hash.",
+    };
   }
 
   if (args.mode === "transfer") {
-    const privLine = args.lines.find((l) => l.method === "private");
-    if (!privLine) throw new Error("Add at least one 'private' contractor line with a Hinkal stealth address for Shielded→Shielded transfer.");
+    const privLines = args.lines.filter((l) => l.method === "private");
+    const txHashes: string[] = [];
+    for (let i = 0; i < privLines.length; i++) {
+      const privLine = privLines[i]!;
+      args.onProgress?.({
+        stage: "proving",
+        message: `Generating local Groth16 proof for private stealth transfer ${i + 1}/${privLines.length} (${privLine.lineId}, ${formatUnits(privLine.amount, 18)} USDT)...`,
+      });
+      const tx = await hinkal.transfer(BSC_CHAIN_ID, [USDT_BSC], [-privLine.amount], privLine.address, USDT_BSC);
+      const txHash = typeof tx === "string" ? tx : String((tx as { hash?: string; transactionHash?: string })?.hash ?? "");
+      if (txHash) txHashes.push(txHash);
+    }
     args.onProgress?.({
-      stage: "proving",
-      message: `Generating local Groth16 proof for private stealth transfer (${formatUnits(privLine.amount, 18)} USDT)...`,
+      stage: "completed",
+      message: `Relayed ${privLines.length} private Shielded→Shielded transfer(s) on BSC Mainnet.`,
     });
-    const tx = await hinkal.transfer(BSC_CHAIN_ID, [USDT_BSC], [-privLine.amount], privLine.address, USDT_BSC);
-    const txHash = typeof tx === "string" ? tx : String((tx as { hash?: string; transactionHash?: string })?.hash ?? "");
-    args.onProgress?.({ stage: "completed", message: "Private Shielded→Shielded transfer relayed on BSC Mainnet." });
-    return { mode: "transfer", payerAddress: address, txHashes: txHash ? [txHash] : [], recipientCount: 1 };
+    return {
+      mode: "transfer",
+      payerAddress: address,
+      txHashes,
+      recipientCount: privLines.length,
+      verifiedComplete: txHashes.length === privLines.length,
+      statusDetail: `Relayed ${txHashes.length}/${privLines.length} private stealth transfer(s).`,
+    };
   }
 
-  // Default: Multi-recipient Private Routing (`depositAndWithdraw`)
+  // Multi-recipient Private Routing (`depositAndWithdraw`)
   const prLines = args.lines.filter((l) => l.method === "private_routing" || l.method === "public");
-  if (prLines.length === 0) {
-    throw new Error("Add at least one EVM recipient line (method: private_routing or public) for Private Routing.");
-  }
-  const recipients = prLines.map((l) => {
-    if (!isAddress(l.address)) throw new Error(`Invalid EVM recipient address on line ${l.lineId}`);
-    return getAddress(l.address.toLowerCase());
-  });
+  const recipients = prLines.map((l) => getAddress(l.address.toLowerCase()));
   const amounts = prLines.map((l) => l.amount);
+  const delaySec = args.delaySeconds ?? 300;
+  const pollTimeoutSeconds = args.overrides?.pollTimeoutSeconds ?? Math.max(300, delaySec + 300);
+  const pollIntervalMs = args.overrides?.pollIntervalMs ?? 4_000;
+  const sleep = args.overrides?.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
 
   args.onProgress?.({
     stage: "broadcasting",
-    message: `Executing 1→${recipients.length} Hinkal Private Routing via DepositOnChainUtxos (${DEPOSIT_ON_CHAIN_UTXOS_BSC.slice(0, 10)}…)...`,
+    message: `Executing 1→${recipients.length} Hinkal Private Routing via DepositOnChainUtxos (${DEPOSIT_ON_CHAIN_UTXOS_BSC.slice(0, 10)}…) with ${delaySec}s delay...`,
   });
-  const res = await hinkal.depositAndWithdraw(BSC_CHAIN_ID, USDT_BSC, amounts, recipients, args.delaySeconds);
+  const res = await hinkal.depositAndWithdraw(BSC_CHAIN_ID, USDT_BSC, amounts, recipients, delaySec);
   const depositTxHash = String(res?.depositTxHash ?? "");
   const scheduleId = String(res?.scheduleId ?? "");
+  if (!depositTxHash || !scheduleId) {
+    throw new Error("Hinkal depositAndWithdraw did not return depositTxHash and scheduleId. Check wallet history before retrying.");
+  }
+
+  // Persist scheduleId & depositTxHash immediately BEFORE polling so user can resume even after refresh or timeout
+  savePendingSchedule({
+    scheduleId,
+    depositTxHash,
+    payerAddress: address,
+    delaySeconds: delaySec,
+    submittedAtUtc: new Date().toISOString(),
+    recipients: prLines.map((l, idx) => ({
+      lineId: l.lineId,
+      address: recipients[idx]!,
+      amountWei: amounts[idx]!.toString(),
+    })),
+    completed: false,
+  });
 
   args.onProgress?.({
     stage: "polling",
-    message: `Deposit confirmed (${depositTxHash.slice(0, 10)}…). Polling Hinkal schedule ${scheduleId} for relayed withdrawals...`,
+    message: `Deposit submitted (${depositTxHash.slice(0, 10)}…). Polling Hinkal schedule ${scheduleId} (timeout ${pollTimeoutSeconds}s > ${delaySec}s delay)...`,
   });
 
-  let scheduleStatus = "pending";
-  const txHashes: string[] = [];
-  for (let i = 0; i < 30; i++) {
-    const st = await hinkal.checkSendTransactionStatus(scheduleId);
-    const txs = Array.isArray(st?.transactions) ? st.transactions : [];
-    const found = txs
-      .map((item: { txHash?: string | null; transactionHash?: string | null }) => item?.txHash ?? item?.transactionHash)
-      .filter((h: unknown): h is string => typeof h === "string" && h.length > 0);
-    if (txs.length > 0 && txs[0]?.status) scheduleStatus = String(txs[0].status);
-    if (found.length >= recipients.length) {
-      txHashes.push(...new Set(found));
-      break;
-    }
-    await new Promise((r) => setTimeout(r, 4000));
-  }
-
-  args.onProgress?.({ stage: "completed", message: `Private Routing schedule ${scheduleId} status: ${scheduleStatus}.` });
-  return {
-    mode: "private_routing",
-    payerAddress: address,
-    depositTxHash,
+  return pollAndVerifyPrivateRoutingSchedule({
     scheduleId,
-    scheduleStatus,
-    txHashes,
-    recipientCount: recipients.length,
-  };
+    depositTxHash,
+    payerAddress: address,
+    delaySeconds: delaySec,
+    expectedRecipients: prLines.map((l, idx) => ({
+      lineId: l.lineId,
+      address: recipients[idx]!,
+      amountWei: amounts[idx]!,
+    })),
+    checkStatus: (id) => hinkal.checkSendTransactionStatus(id),
+    fetchPayloads: args.overrides?.fetchWithdrawalPayloads ?? fetchWithdrawalPayloadsFromPublicRpc,
+    pollTimeoutSeconds,
+    pollIntervalMs,
+    sleep,
+    onProgress: args.onProgress,
+  });
 }

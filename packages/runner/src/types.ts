@@ -133,6 +133,14 @@ export type JournalRecord =
       ts: string;
     }
   | {
+      t: "scheduled";
+      step: StepId;
+      attempt: number;
+      depositTxHash: string;
+      scheduleId: string;
+      ts: string;
+    }
+  | {
       t: "result";
       step: StepId;
       attempt: number;

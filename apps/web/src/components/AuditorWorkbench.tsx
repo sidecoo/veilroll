@@ -11,8 +11,8 @@ import {
   type AccountingCsvRow,
   type AuditBundleV2,
   type EnclaveAttestationResult,
-  type LiveEnclaveAttestationResult,
 } from "@veilroll/core/src/index.js";
+import type { LiveEnclaveCrossCheckResult } from "../lib/liveEnclaveClient";
 import { CHEAT_OPTIONS, LEGACY_DOUBLE_SPEND_MATH_DEMO, applyMainnetBundleCheat, type CheatId } from "../lib/auditor";
 import { MAINNET_AUDIT_BUNDLE_2026_12_18 } from "../data/mainnetProofBundle";
 import { MAINNET_PRIVATE_ROUTING_BUNDLE_2026_12_24 } from "../data/mainnetPrivateRoutingBundle";
@@ -24,7 +24,7 @@ interface AuditorWorkbenchProps {
   offlineOnly?: boolean;
   onVerifyLiveEnclave?: (
     offlineSigstore: EnclaveAttestationResult,
-  ) => Promise<{ nonce: string; result: LiveEnclaveAttestationResult }>;
+  ) => Promise<LiveEnclaveCrossCheckResult>;
   datasetMode?: AuditorDatasetMode;
   onDatasetModeChange?: (mode: AuditorDatasetMode) => void;
   activeCheat?: CheatId;
@@ -93,9 +93,7 @@ export function AuditorWorkbench({
   const [customBundleJson, setCustomBundleJson] = useState<string>(OFFICIAL_HINKAL_ENCLAVE_SNAPSHOT.bundleJson);
   const [liveEnclaveBusy, setLiveEnclaveBusy] = useState(false);
   const [liveEnclaveError, setLiveEnclaveError] = useState<string | null>(null);
-  const [liveEnclaveResult, setLiveEnclaveResult] = useState<{ nonce: string; result: LiveEnclaveAttestationResult } | null>(
-    null,
-  );
+  const [liveEnclaveResult, setLiveEnclaveResult] = useState<LiveEnclaveCrossCheckResult | null>(null);
 
   const enclaveResult = useMemo(() => {
     let digestTxt: string = OFFICIAL_HINKAL_ENCLAVE_SNAPSHOT.digestTxt;
@@ -969,14 +967,30 @@ export function AuditorWorkbench({
             </p>
           </div>
           <span
-            className={`stamp ${enclaveResult.ok ? "stamp-pass" : "stamp-fail"}`}
+            className={`stamp ${
+              !enclaveResult.ok
+                ? "stamp-fail"
+                : liveEnclaveResult?.result.ok
+                  ? "stamp-pass"
+                  : liveEnclaveResult?.upstreamSyncPending
+                    ? "stamp-warn"
+                    : liveEnclaveResult && !liveEnclaveResult.result.ok
+                      ? "stamp-fail"
+                      : "stamp-pass"
+            }`}
             data-testid="enclave-attestation-status"
           >
-            {enclaveResult.ok
-              ? liveEnclaveResult?.result.ok
-                ? "4/4 LAYERS VERIFIED (SIGSTORE × LIVE AMD SEV)"
-                : "SIGSTORE VERIFIED (LAYERS 1–3 OFFLINE)"
-              : "ATTESTATION FAILED"}
+            {!enclaveResult.ok
+              ? "ATTESTATION FAILED"
+              : liveEnclaveResult?.result.ok
+                ? liveEnclaveResult.upstreamRotated
+                  ? "4/4 LAYERS VERIFIED (LIVE UPSTREAM ROTATED)"
+                  : "4/4 LAYERS VERIFIED (SIGSTORE × LIVE AMD SEV)"
+                : liveEnclaveResult?.upstreamSyncPending
+                  ? "UPSTREAM ROTATED · SNAPSHOT SYNC PENDING"
+                  : liveEnclaveResult && !liveEnclaveResult.result.ok
+                    ? "LAYER 4 VERIFICATION FAILED"
+                    : "SIGSTORE VERIFIED (LAYERS 1–3 OFFLINE)"}
           </span>
         </div>
 
@@ -1081,7 +1095,13 @@ export function AuditorWorkbench({
 
         {liveEnclaveResult && (
           <div
-            className={`tri-check-box ${liveEnclaveResult.result.ok ? "" : "tri-fail"}`}
+            className={`tri-check-box ${
+              liveEnclaveResult.result.ok
+                ? ""
+                : liveEnclaveResult.upstreamSyncPending
+                  ? ""
+                  : "tri-fail"
+            }`}
             style={{ marginBlockStart: "0.75rem" }}
             data-testid="live-enclave-result"
           >
@@ -1099,17 +1119,47 @@ export function AuditorWorkbench({
               </span>
             </div>
             <div className="tri-row">
+              <span className="tri-label">JWT aud ↔ API verificationPublicKey Binding</span>
+              <span>
+                {liveEnclaveResult.result.checks.verificationKeyBoundToAud === null
+                  ? "NOT PRESENT IN PAYLOAD"
+                  : liveEnclaveResult.result.checks.verificationKeyBoundToAud
+                    ? "BOUND (1/1 MATCH)"
+                    : "MISMATCH"}
+              </span>
+            </div>
+            <div className="tri-row">
               <span className="tri-label">Replay-Protection Nonce (eat_nonce == request nonce)</span>
               <span>
                 {liveEnclaveResult.nonce} ({liveEnclaveResult.result.checks.nonceMatched ? "1/1 MATCH" : "MISMATCH"})
               </span>
             </div>
             <div className="tri-row">
-              <span className="tri-label">End-to-End Binding (Live JWT image_digest == Offline Sigstore)</span>
+              <span className="tri-label">
+                End-to-End Binding (Live JWT image_digest =={" "}
+                {liveEnclaveResult.sigstoreSource === "live_upstream_github"
+                  ? "Live Upstream Hinkal-API-Enclave/main"
+                  : "Pinned 2026-12-30 Snapshot"}
+                )
+              </span>
               <span>
                 {liveEnclaveResult.result.jwtImageDigest ?? "—"} (
-                {liveEnclaveResult.result.checks.imageDigestMatchedSigstore ? "4-LAYER MATCH PASS" : "MISMATCH"})
+                {liveEnclaveResult.result.checks.imageDigestMatchedSigstore
+                  ? liveEnclaveResult.upstreamRotated
+                    ? "4-LAYER MATCH PASS · UPSTREAM ROTATED"
+                    : "4-LAYER MATCH PASS"
+                  : liveEnclaveResult.upstreamSyncPending
+                    ? "UPSTREAM ROTATED · SYNC PENDING"
+                    : "MISMATCH"}
+                )
               </span>
+            </div>
+            <div className="tri-row">
+              <span className="tri-label">Historical Pinned 2026-12-30 Snapshot Digest (Reference)</span>
+              <span>{liveEnclaveResult.pinnedSnapshotDigest}</span>
+            </div>
+            <div style={{ fontSize: "0.75rem", color: "var(--ink-secondary)", marginTop: "0.25rem" }}>
+              {liveEnclaveResult.statusNote}
             </div>
             {liveEnclaveResult.result.hwmodelNote && (
               <div style={{ fontSize: "0.74rem", color: "var(--ink-secondary)", marginTop: "0.2rem" }}>

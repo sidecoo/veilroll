@@ -575,6 +575,29 @@ describe("v6 Layer 4 Live GCP AMD SEV JWT Verification & Split-Manifest parentLi
     });
     expect(badDigest.ok).toBe(false);
     expect(badDigest.checks.imageDigestMatchedSigstore).toBe(false);
+
+    // JWT aud <-> verificationPublicKey binding check + rotatedFromPinnedSnapshot flag
+    const realPubPem =
+      "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsVM+PqjVxMdQ7Xr7+LSpI4Jgo1uU\ndU04HBT1+fASS9BG9zO9JYfjJnEVlWyS1Nu6xznAkiRQq4wYV/7ZO/uDCg==\n-----END PUBLIC KEY-----";
+    const boundOk = await verifyLiveEnclaveAttestationResponse({
+      payload: { ...realAtt20261230, verificationPublicKey: realPubPem },
+      expectedNonce: "veilroll-check-20261230",
+      expectedSigstoreImageDigest: offline.imageDigest!,
+      pinnedSnapshotImageDigest: "sha256:" + "1".repeat(64),
+      nowSec: 1798612100,
+    });
+    expect(boundOk.ok).toBe(true);
+    expect(boundOk.checks.verificationKeyBoundToAud).toBe(true);
+    expect(boundOk.rotatedFromPinnedSnapshot).toBe(true);
+
+    const boundMismatch = await verifyLiveEnclaveAttestationResponse({
+      payload: { ...realAtt20261230, verificationPublicKey: "-----BEGIN PUBLIC KEY-----\nWRONG\n-----END PUBLIC KEY-----" },
+      expectedNonce: "veilroll-check-20261230",
+      expectedSigstoreImageDigest: offline.imageDigest!,
+      nowSec: 1798612100,
+    });
+    expect(boundMismatch.ok).toBe(false);
+    expect(boundMismatch.checks.verificationKeyBoundToAud).toBe(false);
   });
 
   it("closes scheduler -> exportSplitManifestCsv -> parseManifestCsv parentLineId round-trip while still rejecting unlinked duplicate addresses", () => {

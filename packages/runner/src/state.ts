@@ -47,9 +47,15 @@ export async function classifyStep(
     } else if (intent.method === "private_routing") {
       // Private routing creates & schedules an independent blocked UTXO via depositAndWithdraw; never auto-resend on crash.
       if (human?.decision === "resend") return { state: "resend_approved" };
+      const scheduled = after.find(
+        (r): r is Extract<JournalRecord, { t: "scheduled" }> => r.t === "scheduled" && r.attempt === intent.attempt,
+      );
+      const refDetail = scheduled
+        ? ` (depositTxHash=${scheduled.depositTxHash}, scheduleId=${scheduled.scheduleId})`
+        : "";
       return {
         state: "unknown",
-        reason: `private_routing intent #${intent.attempt} has no recorded result; check depositTxHash / scheduleId on chain and run confirm`,
+        reason: `private_routing intent #${intent.attempt} has no recorded result${refDetail}; check depositTxHash / scheduleId on chain and run confirm`,
       };
     } else {
       for (const i of intent.inputs) {

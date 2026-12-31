@@ -2,14 +2,24 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { DEPOSIT_ON_CHAIN_UTXOS_BSC, HINKAL_BSC, USDT_BSC } from "@veilroll/core/src/txparse.js";
+import { DEPOSIT_ON_CHAIN_UTXOS_BSC, HINKAL_BSC, TOPIC_TRANSFER, USDT_BSC } from "@veilroll/core/src/txparse.js";
 import { parseManifestCsv } from "@veilroll/audit/src/manifest.js";
+import { parseConfig } from "../src/config.js";
 import { LimitError, NeedsHumanError, StepFailedError, plan, runLive } from "../src/runner.js";
+import { normalizeScheduledTxStatus } from "../src/sdk-adapter.js";
+import { classifyStep } from "../src/state.js";
 import {
+  QUOTE_PLACEHOLDER_RECIPIENTS,
   RETIRED_PRIOR_PAYER,
   appendBatchEvidence,
+  assertExecuteRecipientsSafe,
   assertFreshPayerAddress,
+  assertFreshPayerNonce,
   buildBatchQuote,
+  executeBatchPrWithWal,
+  parseBatchCliArgs,
+  readBatchWal,
+  resumeBatchPrFromWal,
   validateBatchRecipients,
   verifyBatchWithdrawalReceipts,
 } from "../src/run-v6-batch-pr.js";
@@ -66,7 +76,36 @@ describe("Runner Hinkal Private Routing (depositAndWithdraw)", () => {
     expect(p.privateRoutingLines).toBe(1);
     expect(p.privateLines).toBe(0);
     expect(p.publicLines).toBe(0);
-    expect(p.steps).toContain("line 1 PR-01 private_routing");
+    // Pure Private Routing manifests skip redundant pool deposit & public refund steps
+    expect(p.steps).toEqual(["line 1 PR-01 private_routing"]);
+    expect(p.depositAmount).toBe(0n);
+
+    // parseConfig accepts depositAmount: "0" and polling parameters for pure Private Routing
+    const parsed = parseConfig({
+      chainId: 56,
+      hinkal: HINKAL_BSC,
+      token: USDT_BSC,
+      period: "2026-12-31-pr",
+      rpcUrls: ["https://rpc-a.example", "https://rpc-b.example"],
+      limits: { perLineMax: "2000000000000000000", totalMax: "5000000000000000000" },
+      armed: false,
+      depositAmount: "0",
+      feeEstimate: { flat: "25000000000000000", bps: 25 },
+      refundFeeReserve: "0",
+      confirmations: 2,
+      journalPath: "mem.jsonl",
+      manifestPath: "mem.csv",
+      startBlock: 141250000,
+      privateRoutingDelaySeconds: 300,
+      privateRoutingPollMs: 4000,
+      privateRoutingTimeoutMs: 600000,
+    });
+    expect(parsed.depositAmount).toBe(0n);
+    expect(parsed.privateRoutingPollMs).toBe(4000);
+    expect(parsed.privateRoutingTimeoutMs).toBe(600000);
+
+    // normalizeScheduledTxStatus surfaces deposit_failed immediately instead of polling to timeout
+    expect(normalizeScheduledTxStatus([{ status: "deposit_failed" }]).status).toBe("deposit_failed");
 
     const tightCfg = { ...baseCfg(), limits: { perLineMax: 500_000_000_000_000_000n, totalMax: 5_000_000_000_000_000_000n } };
     expect(() => plan(tightCfg, lines)).toThrow(LimitError);
@@ -182,9 +221,19 @@ describe("Runner Hinkal Private Routing (depositAndWithdraw)", () => {
       }),
     ).rejects.toThrow(StepFailedError);
 
-    // Crucial security assertion: ZERO success result recorded for PR-01!
+    // Crucial security assertion: ZERO success result recorded for PR-01, while scheduled depositTxHash & scheduleId ARE journaled!
     const paidResults = journal.records.filter((r) => r.t === "result" && r.step.id === "PR-01" && r.success);
     expect(paidResults).toEqual([]);
+    const schedRec = journal.records.find((r) => r.t === "scheduled" && r.step.id === "PR-01");
+    expect(schedRec && schedRec.t === "scheduled" && schedRec.depositTxHash).toBe(depositHash);
+    expect(schedRec && schedRec.t === "scheduled" && schedRec.scheduleId).toBe("sched-stuck");
+
+    const stAfter = await classifyStep(journal.records, { kind: "line", id: "PR-01" }, { unspentNotes: async () => [], spentBy: async () => null }, USDT_BSC);
+    expect(stAfter.state).toBe("unknown");
+    if (stAfter.state === "unknown") {
+      expect(stAfter.reason).toContain(depositHash);
+      expect(stAfter.reason).toContain("sched-stuck");
+    }
   });
 
   it("NEGATIVE TEST: MUST NOT mark private_routing as paid when withdrawal tx confirms but ERC-20 Transfer does not match recipient/amount", async () => {
@@ -342,6 +391,257 @@ describe("v6 Fresh-Payer Multi-Recipient Batch Private Routing Script (run-v6-ba
         atIso: "2026-12-30T06:30:00Z",
       });
       expect(added2).toBe(0);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("CLI guards: refuses --execute without --recipients, rejects non-numeric --delay-seconds, blocks historical/treasury/placeholder/self recipients & non-zero nonce", () => {
+    // Missing --recipients on --execute MUST throw
+    expect(() => parseBatchCliArgs(["--execute", "--amounts", "0.50,0.50"])).toThrow(/Missing required --recipients/);
+
+    // Read-only quote without --recipients uses stateless placeholders (never historical/treasury wallets)
+    const quoteCli = parseBatchCliArgs(["--amounts", "0.50,0.50", "--delay-seconds", "900"]);
+    expect(quoteCli.mode).toBe("quote");
+    expect(quoteCli.usingPlaceholderRecipients).toBe(true);
+    expect(quoteCli.recipientsRaw).toEqual(QUOTE_PLACEHOLDER_RECIPIENTS.slice(0, 2));
+
+    // Non-numeric / negative / out-of-range --delay-seconds & fee cap rejected before any send
+    expect(() => parseBatchCliArgs(["--delay-seconds", "abc"])).toThrow(/Invalid --delay-seconds/);
+    expect(() => parseBatchCliArgs(["--delay-seconds", "-5"])).toThrow(/Invalid --delay-seconds/);
+    expect(() => parseBatchCliArgs(["--max-net-fee-usd", "NaN"])).toThrow(/Invalid --max-net-fee-usd/);
+    expect(() => parseBatchCliArgs(["--max-net-fee-usd", "0"])).toThrow(/Invalid --max-net-fee-usd/);
+
+    // Fresh payer nonce check: nonce !== 0 refused unless --allow-reused-payer
+    expect(() => assertFreshPayerNonce(FRESH_PAYER, 0, false)).not.toThrow();
+    expect(() => assertFreshPayerNonce(FRESH_PAYER, 1, false)).toThrow(/on-chain nonce is 1/);
+    expect(() => assertFreshPayerNonce(FRESH_PAYER, 1, true)).not.toThrow();
+
+    // Execute recipient safety: blocks historical/treasury addresses (0x020A..., 0xb892...), placeholders, and self-pay
+    const freshA = "0x2222222222222222222222222222222222222222";
+    const freshB = "0x3333333333333333333333333333333333333333";
+    expect(() =>
+      assertExecuteRecipientsSafe(validateBatchRecipients([RECIPIENT, freshB], ["0.50", "0.50"]), FRESH_PAYER),
+    ).toThrow(/prior demo \/ treasury recipient/);
+    expect(() =>
+      assertExecuteRecipientsSafe(validateBatchRecipients([RECIPIENT_2, freshB], ["0.50", "0.50"]), FRESH_PAYER),
+    ).toThrow(/prior demo \/ treasury recipient/);
+    expect(() =>
+      assertExecuteRecipientsSafe(
+        validateBatchRecipients([QUOTE_PLACEHOLDER_RECIPIENTS[0]!, freshB], ["0.50", "0.50"]),
+        FRESH_PAYER,
+      ),
+    ).toThrow(/placeholder address/);
+    expect(() =>
+      assertExecuteRecipientsSafe(validateBatchRecipients([FRESH_PAYER, freshB], ["0.50", "0.50"]), FRESH_PAYER),
+    ).toThrow(/self-payment/);
+    expect(() =>
+      assertExecuteRecipientsSafe(validateBatchRecipients([freshA, freshB], ["0.50", "0.50"]), FRESH_PAYER),
+    ).not.toThrow();
+  });
+
+  it("WAL + --resume: persists depositTxHash & scheduleId before polling, recovers after poll timeout without re-depositing, handles single merged withdrawal tx, and rejects rerun when nonce advanced", async () => {
+    const fxPath = path.resolve(__dirname, "../../audit/test/fixtures/private-routing-mainnet-2026-12-24.json");
+    const fx = JSON.parse(fs.readFileSync(fxPath, "utf8"));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "veilroll-wal-"));
+    try {
+      const freshA = "0x2222222222222222222222222222222222222222";
+      const freshB = "0x3333333333333333333333333333333333333333";
+      const specs = validateBatchRecipients([freshA, freshB], ["0.50", "0.50"]);
+      const feeStructure = { feeToken: USDT_BSC, flatFee: 21_500_000_000_000_000n, variableRate: 25n };
+      const quote = buildBatchQuote({
+        mode: "execute",
+        specs,
+        feeStructure,
+        gasPriceWei: 100_000_000n,
+        delaySeconds: 300,
+        maxNetFeeUsd: 1.5,
+        bnbUsdEstimate: 650,
+      });
+
+      // Build a synthetic 2-commitment deposit + SINGLE merged withdrawal tx carrying BOTH recipients' ERC-20 Transfers!
+      const depTx = structuredClone(fx.deposit.tx);
+      const depRec = structuredClone(fx.deposit.receipt);
+      const ncLog = depRec.logs.find((l: { topics: string[] }) => l.topics[0]?.toLowerCase() === "0xc2e3bd2d00c3cf4d09298e5a0cfd317cf7a6e5bf15d467cfa805a91e1a4a221d");
+      depRec.logs.push({ ...structuredClone(ncLog), logIndex: "0x17a" });
+
+      const padAddr = (a: string) => "0x" + a.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+      const halfUsdtHex = "0x" + (500_000_000_000_000_000n).toString(16).padStart(64, "0");
+      const mergedWdTx = structuredClone(fx.withdraw.tx);
+      const mergedWdRec = structuredClone(fx.withdraw.receipt);
+      mergedWdRec.logs = [
+        mergedWdRec.logs[0], // relayer fee
+        {
+          address: USDT_BSC,
+          topics: [TOPIC_TRANSFER, padAddr(HINKAL_BSC), padAddr(freshA)],
+          data: halfUsdtHex,
+          blockNumber: mergedWdRec.blockNumber,
+          logIndex: "0x11b",
+          transactionHash: mergedWdTx.hash,
+        },
+        {
+          address: USDT_BSC,
+          topics: [TOPIC_TRANSFER, padAddr(HINKAL_BSC), padAddr(freshB)],
+          data: halfUsdtHex,
+          blockNumber: mergedWdRec.blockNumber,
+          logIndex: "0x11c",
+          transactionHash: mergedWdTx.hash,
+        },
+      ];
+
+      const walPath = path.join(tmpDir, "run1.wal.json");
+      let nonce = 0;
+      const depositAndWithdraw = vi.fn(async () => {
+        nonce = 1;
+        return { depositTxHash: depTx.hash, scheduleId: "sched-wal-01" };
+      });
+
+      // 1. First run times out during polling -> WAL MUST contain depositTxHash & scheduleId!
+      await expect(
+        executeBatchPrWithWal({
+          walPath,
+          repoRoot: tmpDir,
+          rpcUrl: "https://rpc.example",
+          payerAddress: FRESH_PAYER,
+          specs,
+          quote,
+          feeStructure,
+          delaySeconds: 300,
+          pollTimeoutSec: 0, // immediate timeout after 1 poll
+          pollIntervalMs: 1,
+          maxNetFeeUsd: 1.5,
+          allowReusedPayer: false,
+          allowReusedRecipients: false,
+          updateEvidence: false,
+          getNonceLatest: async () => nonce,
+          getNoncePending: async () => nonce,
+          checkBalances: async () => ({
+            bnbBal: 10n ** 17n,
+            usdtBal: 2n * 10n ** 18n,
+            totalGrossWei: 1_050_000_000_000_000_000n,
+            minBnbWei: 10n ** 15n,
+          }),
+          depositAndWithdraw,
+          checkSendTransactionStatus: async () => ({ transactions: [{ status: "pending" }] }),
+          waitForTransaction: async () => {},
+          fetchRawTxBundle: async () => ({ tx: depTx, receipt: depRec, blockHeader: fx.deposit.blockHeader }),
+          sleep: async () => {},
+          log: () => {},
+        }),
+      ).rejects.toThrow(/--resume/);
+
+      expect(depositAndWithdraw).toHaveBeenCalledTimes(1);
+      const savedWal = readBatchWal(walPath);
+      expect(savedWal.status).toBe("POLL_TIMEOUT");
+      expect(savedWal.depositTxHash).toBe(depTx.hash);
+      expect(savedWal.scheduleId).toBe("sched-wal-01");
+
+      // 2. Attempting to re-run executeBatchPrWithWal with same payer (now nonce=1) MUST be rejected before touching SDK!
+      await expect(
+        executeBatchPrWithWal({
+          walPath: path.join(tmpDir, "run2.wal.json"),
+          repoRoot: tmpDir,
+          rpcUrl: "https://rpc.example",
+          payerAddress: FRESH_PAYER,
+          specs,
+          quote,
+          feeStructure,
+          delaySeconds: 300,
+          pollTimeoutSec: 10,
+          pollIntervalMs: 1,
+          maxNetFeeUsd: 1.5,
+          allowReusedPayer: false,
+          allowReusedRecipients: false,
+          updateEvidence: false,
+          getNonceLatest: async () => nonce,
+          getNoncePending: async () => nonce,
+          checkBalances: async () => ({
+            bnbBal: 10n ** 17n,
+            usdtBal: 2n * 10n ** 18n,
+            totalGrossWei: 1_050_000_000_000_000_000n,
+            minBnbWei: 10n ** 15n,
+          }),
+          depositAndWithdraw,
+          checkSendTransactionStatus: async () => ({ transactions: [] }),
+          waitForTransaction: async () => {},
+          fetchRawTxBundle: async () => ({ tx: depTx, receipt: depRec, blockHeader: fx.deposit.blockHeader }),
+          sleep: async () => {},
+          log: () => {},
+        }),
+      ).rejects.toThrow(/on-chain nonce is 1/);
+      expect(depositAndWithdraw).toHaveBeenCalledTimes(1); // still 1!
+
+      // 3. Resume from WAL: relayer returned SINGLE merged withdrawal txHash for BOTH recipients -> MUST PASS with 0 new deposits!
+      const resumed = await resumeBatchPrFromWal({
+        walPath,
+        repoRoot: tmpDir,
+        pollTimeoutSecOverride: 10,
+        pollIntervalMs: 1,
+        updateEvidence: false,
+        checkSendTransactionStatus: async (id) => {
+          expect(id).toBe("sched-wal-01");
+          return {
+            transactions: [
+              { status: "completed", txHash: mergedWdTx.hash },
+              { status: "completed", txHash: mergedWdTx.hash },
+            ],
+          };
+        },
+        waitForTransaction: async () => {},
+        fetchRawTxBundle: async (h) =>
+          h.toLowerCase() === depTx.hash.toLowerCase()
+            ? { tx: depTx, receipt: depRec, blockHeader: fx.deposit.blockHeader }
+            : { tx: mergedWdTx, receipt: mergedWdRec, blockHeader: fx.withdraw.blockHeader },
+        sleep: async () => {},
+        log: () => {},
+      });
+      expect(resumed.status).toBe("VERIFIED_COMPLETE");
+      expect(resumed.withdrawTxHashes).toEqual([mergedWdTx.hash]);
+      expect(resumed.verification.ok).toBe(true);
+      expect(resumed.verification.matchedRecipients).toHaveLength(2);
+      expect(readBatchWal(walPath).status).toBe("VERIFIED_COMPLETE");
+
+      // 4. SDK throw after nonce advanced -> WAL marks SDK_ERROR_NONCE_ADVANCED & warns DO NOT RE-RUN
+      const walErrPath = path.join(tmpDir, "run-err.wal.json");
+      let errNonce = 0;
+      await expect(
+        executeBatchPrWithWal({
+          walPath: walErrPath,
+          repoRoot: tmpDir,
+          rpcUrl: "https://rpc.example",
+          payerAddress: FRESH_PAYER,
+          specs,
+          quote,
+          feeStructure,
+          delaySeconds: 300,
+          pollTimeoutSec: 10,
+          pollIntervalMs: 1,
+          maxNetFeeUsd: 1.5,
+          allowReusedPayer: false,
+          allowReusedRecipients: false,
+          updateEvidence: false,
+          getNonceLatest: async () => errNonce,
+          getNoncePending: async () => errNonce,
+          checkBalances: async () => ({
+            bnbBal: 10n ** 17n,
+            usdtBal: 2n * 10n ** 18n,
+            totalGrossWei: 1_050_000_000_000_000_000n,
+            minBnbWei: 10n ** 15n,
+          }),
+          depositAndWithdraw: async () => {
+            errNonce = 1;
+            throw new Error("prover timed out after deposit broadcast");
+          },
+          checkSendTransactionStatus: async () => ({ transactions: [] }),
+          waitForTransaction: async () => {},
+          fetchRawTxBundle: async () => ({ tx: depTx, receipt: depRec, blockHeader: fx.deposit.blockHeader }),
+          sleep: async () => {},
+          log: () => {},
+        }),
+      ).rejects.toThrow(/DO NOT RE-RUN --execute/);
+      const errWal = readBatchWal(walErrPath);
+      expect(errWal.status).toBe("SDK_ERROR_NONCE_ADVANCED");
+      expect(errWal.payerNonceAfterError).toBe(1);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

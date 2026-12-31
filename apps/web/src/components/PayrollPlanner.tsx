@@ -14,6 +14,12 @@ import {
 } from "../lib/eip191Signer";
 import type { LiveBscQuote, LiveExecutionOutcome, LiveExecutionProgress } from "../lib/hinkalBrowserClient";
 import {
+  clearSavedPendingSchedule,
+  loadSavedPendingSchedule,
+  validateLiveLinesForMode,
+  type SavedPendingSchedule,
+} from "../lib/livePayGuards";
+import {
   DEFAULT_PLANNER_SETTINGS,
   MAINNET_DEMO_PLANNER_SETTINGS,
   evaluatePayrollPlan,
@@ -62,8 +68,10 @@ export function PayrollPlanner() {
   const [liveProgress, setLiveProgress] = useState<LiveExecutionProgress | null>(null);
   const [liveOutcome, setLiveOutcome] = useState<LiveExecutionOutcome | null>(null);
   const [liveExecError, setLiveExecError] = useState<string | null>(null);
+  const [savedSchedule, setSavedSchedule] = useState<SavedPendingSchedule | null>(() => loadSavedPendingSchedule());
 
   const plan = useMemo(() => evaluatePayrollPlan(csvText, settings, crash), [csvText, settings, crash]);
+  const liveModeCompat = useMemo(() => validateLiveLinesForMode(liveMode, plan.lines), [liveMode, plan.lines]);
 
   const handleCsvUpload = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -105,6 +113,25 @@ export function PayrollPlanner() {
         onProgress: setLiveProgress,
       });
       setLiveOutcome(res);
+      setSavedSchedule(loadSavedPendingSchedule());
+    } catch (e) {
+      setLiveExecError((e as Error).message);
+      setSavedSchedule(loadSavedPendingSchedule());
+    } finally {
+      setLiveExecBusy(false);
+    }
+  };
+
+  const handleResumePendingSchedule = async () => {
+    const current = savedSchedule ?? loadSavedPendingSchedule();
+    if (!current) return;
+    setLiveExecBusy(true);
+    setLiveExecError(null);
+    try {
+      const { resumeLivePrivateRoutingCheck } = await import("../lib/hinkalBrowserClient");
+      const res = await resumeLivePrivateRoutingCheck(current, { onProgress: setLiveProgress });
+      setLiveOutcome(res);
+      setSavedSchedule(loadSavedPendingSchedule());
     } catch (e) {
       setLiveExecError((e as Error).message);
     } finally {
@@ -231,7 +258,7 @@ export function PayrollPlanner() {
               }));
             }}
           >
-            Load 1→2 Private Routing Batch (0.50 + 0.50 USDT)
+            Load 1→2 Private Routing Sample (0.50 + 0.50 USDT · Placeholder Recipients)
           </button>
           <button
             type="button"
@@ -309,16 +336,33 @@ export function PayrollPlanner() {
           <button
             type="button"
             className="btn"
-            disabled={liveExecBusy || !plan.ok}
+            disabled={liveExecBusy || !plan.ok || !liveModeCompat.ok}
             data-testid="execute-live-hinkal-btn"
             onClick={() => void handleExecuteLivePayroll()}
           >
             {liveExecBusy ? "Executing via MetaMask..." : "Connect MetaMask & Execute via Hinkal"}
           </button>
+          {savedSchedule && !savedSchedule.completed && (
+            <button
+              type="button"
+              className="btn btn-active"
+              disabled={liveExecBusy}
+              data-testid="resume-pending-schedule-btn"
+              onClick={() => void handleResumePendingSchedule()}
+            >
+              Re-check Saved Schedule ({savedSchedule.scheduleId.slice(0, 10)}…)
+            </button>
+          )}
           <a className="btn btn-subtle" href="/offline.html">
             Need Air-Gapped Offline Audit? (/offline.html) ↗
           </a>
         </div>
+
+        {!liveModeCompat.ok && liveModeCompat.error && (
+          <div className="notice notice-warn" role="status" data-testid="live-mode-compat-warning" style={{ marginBlockEnd: "0.75rem" }}>
+            <strong>Execution Guard ({liveMode}):</strong> {liveModeCompat.error}
+          </div>
+        )}
 
         {liveQuoteError && (
           <div className="notice notice-fail" role="alert" data-testid="live-quote-error" style={{ marginBlockEnd: "0.75rem" }}>
@@ -370,9 +414,19 @@ export function PayrollPlanner() {
         )}
 
         {liveOutcome && (
-          <div className="notice notice-pass" data-testid="live-exec-outcome" style={{ marginBlockEnd: "0.75rem" }}>
-            <strong>Live Hinkal Execution Submitted ({liveOutcome.mode}):</strong> Payer{" "}
-            <span className="mono">{liveOutcome.payerAddress}</span>
+          <div
+            className={`notice ${liveOutcome.verifiedComplete ? "notice-pass" : "notice-warn"}`}
+            data-testid="live-exec-outcome"
+            style={{ marginBlockEnd: "0.75rem" }}
+          >
+            <strong>
+              {liveOutcome.verifiedComplete
+                ? `Live Hinkal Execution Verified (${liveOutcome.mode})`
+                : `Live Hinkal Execution Pending / Unverified (${liveOutcome.mode})`}
+              :
+            </strong>{" "}
+            Payer <span className="mono">{liveOutcome.payerAddress}</span>
+            <div style={{ marginTop: "0.25rem" }}>{liveOutcome.statusDetail}</div>
             {liveOutcome.depositTxHash && (
               <div>
                 Deposit:{" "}
@@ -395,6 +449,28 @@ export function PayrollPlanner() {
                 </a>
               </div>
             ))}
+            {!liveOutcome.verifiedComplete && savedSchedule && !savedSchedule.completed && (
+              <div className="control-bar" style={{ marginTop: "0.5rem" }}>
+                <button
+                  type="button"
+                  className="btn btn-active"
+                  disabled={liveExecBusy}
+                  onClick={() => void handleResumePendingSchedule()}
+                >
+                  Re-check Schedule Status (No Re-Deposit)
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-subtle"
+                  onClick={() => {
+                    clearSavedPendingSchedule();
+                    setSavedSchedule(null);
+                  }}
+                >
+                  Dismiss Saved Schedule
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -514,11 +590,13 @@ export function PayrollPlanner() {
               Fixed-Denomination Auto-Splitter &amp; Randomized Schedule Compiler (<span className="mono">parentLineId</span>)
             </h3>
             <p className="ledger-card-subtitle">
-              Decomposes arbitrary private salaries into standard denomination buckets (
-              <span className="mono">{plan.denominationSchedule.bucketsUsedLabels.join(" / ")} USDT</span>) across{" "}
-              <span className="mono">15m / 30m / 1h / 24h</span> randomized schedules and compiles executable child legs tagged
-              with <span className="mono">[parent:&lt;lineId&gt;]</span> for closed-loop EIP-191 signing and{" "}
-              <span className="mono">@veilroll/audit</span> reconciliation.
+              Decomposes arbitrary <strong>Shielded Pool (<span className="mono">private</span>)</strong> salaries into standard
+              denomination buckets (<span className="mono">{plan.denominationSchedule.bucketsUsedLabels.join(" / ")} USDT</span>)
+              across <span className="mono">15m / 30m / 1h / 24h</span> randomized schedules and compiles executable child legs
+              tagged with <span className="mono">[parent:&lt;lineId&gt;]</span> for closed-loop EIP-191 signing and{" "}
+              <span className="mono">@veilroll/audit</span> reconciliation. (Does not split{" "}
+              <span className="mono">public</span> or <span className="mono">private_routing</span> legs — enter standard
+              denominations directly for Private Routing.)
             </p>
           </div>
           <span

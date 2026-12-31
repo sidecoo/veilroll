@@ -47,6 +47,8 @@ export function parseConfig(raw: unknown): RunnerConfig {
     "spreadMinutes",
     "depositToFirstSpendMinutes",
     "privateRoutingDelaySeconds",
+    "privateRoutingPollMs",
+    "privateRoutingTimeoutMs",
   ]);
   for (const k of Object.keys(o)) if (!known.has(k)) throw new ConfigError(`unknown setting "${k}"`);
   const lim = o.limits as Record<string, unknown> | undefined;
@@ -71,7 +73,7 @@ export function parseConfig(raw: unknown): RunnerConfig {
     rpcUrls: (o.rpcUrls as string[]).map((u) => u.trim()),
     limits: { perLineMax: big(lim.perLineMax, "limits.perLineMax"), totalMax: big(lim.totalMax, "limits.totalMax") },
     armed: o.armed,
-    depositAmount: big(o.depositAmount, "depositAmount"),
+    depositAmount: big(o.depositAmount, "depositAmount", true),
     feeEstimate: { flat: big(fe.flat, "feeEstimate.flat", true), bps: int(fe.bps, "feeEstimate.bps") },
     refundFeeReserve: big(o.refundFeeReserve, "refundFeeReserve", true),
     confirmations: int(o.confirmations, "confirmations", 1),
@@ -84,6 +86,12 @@ export function parseConfig(raw: unknown): RunnerConfig {
       : {}),
     ...(o.privateRoutingDelaySeconds !== undefined
       ? { privateRoutingDelaySeconds: int(o.privateRoutingDelaySeconds, "privateRoutingDelaySeconds", 0) }
+      : {}),
+    ...(o.privateRoutingPollMs !== undefined
+      ? { privateRoutingPollMs: int(o.privateRoutingPollMs, "privateRoutingPollMs", 1) }
+      : {}),
+    ...(o.privateRoutingTimeoutMs !== undefined
+      ? { privateRoutingTimeoutMs: int(o.privateRoutingTimeoutMs, "privateRoutingTimeoutMs", 1) }
       : {}),
   };
   if (cfg.privateRoutingDelaySeconds !== undefined && cfg.privateRoutingDelaySeconds > 86400) {

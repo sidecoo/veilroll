@@ -156,5 +156,22 @@ describe("Closed-Loop Denomination Split (scheduler.ts -> parentLineId reconcile
     });
     expect(shortReport.status).toBe("FAIL");
     expect(shortReport.parentLineSummary!.find((p) => p.parentLineId === "EMP-01")!.verdict).toBe("FAIL");
+
+    // Without expectedParentTotals, reconcile emits explicit warning instead of silently self-referencing
+    const inferredReport = await reconcile({
+      lines: childLines,
+      notes,
+      txs,
+      completeness: { complete: true, problems: [] },
+      payerAddress: PAYER,
+      hinkal: HINKAL_BSC,
+      relayList: [RELAY],
+      rootCheck: { ok: true, problems: [], blockNumber: 140_000_999 },
+      preconditions: { signatureOk: true, rootOk: true },
+      coverage: { fromBlock: 140_000_000, toBlock: 140_000_999 },
+      recompute: async (a) => recomputeCommitmentPoseidon(a),
+    });
+    expect(inferredReport.status).toBe("PASS");
+    expect(inferredReport.warnings.some((w) => w.includes("expectedParentTotals not provided"))).toBe(true);
   });
 });
