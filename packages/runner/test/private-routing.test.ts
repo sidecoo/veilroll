@@ -440,6 +440,94 @@ describe("v6 Fresh-Payer Multi-Recipient Batch Private Routing Script (run-v6-ba
     ).not.toThrow();
   });
 
+  it("supports 1->3 standard equal-denomination --quote dry-runs (3x0.50 and 3x1.00 USDT <= $1.50 net fee), rejects --quote + --execute conflict, and deduplicates merged 3-recipient withdrawal evidence", () => {
+    // Reject conflicting --quote + --execute
+    expect(() => parseBatchCliArgs(["--quote", "--execute", "--recipients", `${RECIPIENT},${RECIPIENT_2}`])).toThrow(
+      /Conflicting flags/,
+    );
+
+    // 1->3 (3 x 0.50 USDT) quote CLI parsing
+    const cli3Half = parseBatchCliArgs(["--quote", "--amounts", "0.50,0.50,0.50", "--delay-seconds", "900"]);
+    expect(cli3Half.mode).toBe("quote");
+    expect(cli3Half.usingPlaceholderRecipients).toBe(true);
+    expect(cli3Half.recipientsRaw).toEqual(QUOTE_PLACEHOLDER_RECIPIENTS.slice(0, 3));
+    const specs3Half = validateBatchRecipients(cli3Half.recipientsRaw!, cli3Half.amountsRaw!);
+    const quote3Half = buildBatchQuote({
+      mode: "quote",
+      specs: specs3Half,
+      feeStructure: { feeToken: USDT_BSC, flatFee: 21_708_789_801_012_453n, variableRate: 25n },
+      gasPriceWei: 50_000_000n,
+      delaySeconds: 900,
+      maxNetFeeUsd: 1.5,
+      bnbUsdEstimate: 650,
+      usingPlaceholderRecipients: true,
+    });
+    expect(quote3Half.recipientCount).toBe(3);
+    expect(quote3Half.standardDenominationsOnly).toBe(true);
+    expect(quote3Half.equalDenominationBatch).toBe(true);
+    expect(quote3Half.totalNetPayoutUsdt).toBe("1.5");
+    expect(quote3Half.totalNetFeeUsd).toBeLessThanOrEqual(1.5);
+    expect(quote3Half.withinMaxNetFeeUsd).toBe(true);
+
+    // 1->3 (3 x 1.00 USDT) quote
+    const cli3One = parseBatchCliArgs(["--quote", "--amounts", "1.00,1.00,1.00", "--delay-seconds", "900"]);
+    const specs3One = validateBatchRecipients(cli3One.recipientsRaw!, cli3One.amountsRaw!);
+    const quote3One = buildBatchQuote({
+      mode: "quote",
+      specs: specs3One,
+      feeStructure: { feeToken: USDT_BSC, flatFee: 21_708_789_801_012_453n, variableRate: 25n },
+      gasPriceWei: 50_000_000n,
+      delaySeconds: 900,
+      maxNetFeeUsd: 1.5,
+      bnbUsdEstimate: 650,
+      usingPlaceholderRecipients: true,
+    });
+    expect(quote3One.recipientCount).toBe(3);
+    expect(quote3One.standardDenominationsOnly).toBe(true);
+    expect(quote3One.equalDenominationBatch).toBe(true);
+    expect(quote3One.totalNetPayoutUsdt).toBe("3.0");
+    expect(quote3One.totalNetFeeUsd).toBeLessThanOrEqual(1.5);
+    expect(quote3One.withinMaxNetFeeUsd).toBe(true);
+
+    // Deduplicated evidence.json appending when 3 recipients share 1 merged withdrawal tx
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "veilroll-ev3-"));
+    try {
+      const evFile = path.join(tmpDir, "evidence.json");
+      fs.writeFileSync(evFile, "[]\n", "utf8");
+      const mergedWdHash = "0x" + "aa".repeat(32);
+      const depHash = "0x" + "bb".repeat(32);
+      const added = appendBatchEvidence({
+        evidencePath: evFile,
+        payerAddress: FRESH_PAYER,
+        scheduleId: "sched-3x",
+        depositTxHash: depHash,
+        depositBlock: 142000000,
+        totalGrossUsdt: "1.5688857",
+        fixtureRelPath: "packages/audit/test/fixtures/private-routing-batch-2026-12-31.json",
+        verification: {
+          ok: true,
+          depositCommitmentsMatched: 3,
+          depositCommitmentsTotal: 3,
+          matchedRecipients: [
+            { address: "0x2222222222222222222222222222222222222222", amountWei: "500000000000000000", withdrawTxHash: mergedWdHash, blockNumber: 142000100, logIndex: 10, relayerFeeWei: "68885767899277962" },
+            { address: "0x3333333333333333333333333333333333333333", amountWei: "500000000000000000", withdrawTxHash: mergedWdHash, blockNumber: 142000100, logIndex: 11, relayerFeeWei: "68885767899277962" },
+            { address: "0x4444444444444444444444444444444444444444", amountWei: "500000000000000000", withdrawTxHash: mergedWdHash, blockNumber: 142000100, logIndex: 12, relayerFeeWei: "68885767899277962" },
+          ],
+          problems: [],
+        },
+        atIso: "2026-12-31T10:35:00Z",
+      });
+      // 1 deposit tx + 1 deduplicated merged withdraw tx + 1 proof fixture = 3 entries (NOT 5!)
+      expect(added).toBe(3);
+      const saved = JSON.parse(fs.readFileSync(evFile, "utf8")) as { ref: string; what: string }[];
+      expect(saved).toHaveLength(3);
+      const wdEntry = saved.find((e) => e.ref === mergedWdHash);
+      expect(wdEntry?.what).toContain("3 recipient legs");
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it("WAL + --resume: persists depositTxHash & scheduleId before polling, recovers after poll timeout without re-depositing, handles single merged withdrawal tx, and rejects rerun when nonce advanced", async () => {
     const fxPath = path.resolve(__dirname, "../../audit/test/fixtures/private-routing-mainnet-2026-12-24.json");
     const fx = JSON.parse(fs.readFileSync(fxPath, "utf8"));

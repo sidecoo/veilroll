@@ -1,11 +1,17 @@
-import { useMemo, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from "react";
 import {
   exportSplitManifestCsv,
   formatExactWeiDecimal,
   formatTokenAmount,
   type DelayWindowPreset,
 } from "@veilroll/core/src/index.js";
+import { ContractorInvoiceWidget } from "./ContractorInvoiceWidget";
 import { BATCH_PRIVATE_ROUTING_CSV, DEFAULT_PAYROLL_CSV, NON_ROUND_PAYROLL_CSV } from "../lib/auditor";
+import {
+  appendInvoiceToManifestCsv,
+  parseContractorInvoiceLink,
+  type VerifiedContractorInvoice,
+} from "../lib/invoiceLink";
 import {
   hasInjectedEthereum,
   signAuditManifestZeroNetwork,
@@ -46,7 +52,7 @@ const CRASH_SCENARIOS: { id: CrashScenario; label: string }[] = [
   { id: "crash_after_send_uncertain", label: "Crash 3: Timeout (Unknown)" },
 ];
 
-export function PayrollPlanner() {
+export function PayrollPlanner({ invoiceFocusTrigger }: { invoiceFocusTrigger?: number } = {}) {
   const [csvText, setCsvText] = useState(DEFAULT_PAYROLL_CSV);
   const [settings, setSettings] = useState<PlannerSettings>(DEFAULT_PLANNER_SETTINGS);
   const [crash, setCrash] = useState<CrashScenario>("clean");
@@ -57,6 +63,7 @@ export function PayrollPlanner() {
   const [signingBusy, setSigningBusy] = useState(false);
   const [signingError, setSigningError] = useState<string | null>(null);
   const [splitCompiledNote, setSplitCompiledNote] = useState<string | null>(null);
+  const [invoiceImportBanner, setInvoiceImportBanner] = useState<{ ok: boolean; message: string } | null>(null);
 
   // Live BSC Mainnet Hinkal SDK execution state (strictly lazy-loaded on click)
   const [liveMode, setLiveMode] = useState<"private_routing" | "deposit" | "transfer">("private_routing");
@@ -72,6 +79,46 @@ export function PayrollPlanner() {
 
   const plan = useMemo(() => evaluatePayrollPlan(csvText, settings, crash), [csvText, settings, crash]);
   const liveModeCompat = useMemo(() => validateLiveLinesForMode(liveMode, plan.lines), [liveMode, plan.lines]);
+
+  const handleImportInvoice = useCallback(
+    (invoice: VerifiedContractorInvoice, source: "url_fragment" | "direct_append" | "pasted_link") => {
+      setDemoSelfAuditActive(false);
+      setSplitCompiledNote(null);
+      setCsvText((prev) => {
+        const res = appendInvoiceToManifestCsv(prev, invoice);
+        setInvoiceImportBanner({
+          ok: true,
+          message: res.alreadyPresent
+            ? `Invoice ${invoice.checksum} (${invoice.payee}, ${invoice.amount} USDT) is already present as line ${res.lineId} in the /pay payroll manifest.`
+            : `Auto-imported verified contractor invoice ${res.lineId}: ${invoice.payee} · ${invoice.amount} USDT (${invoice.method}, checksum ${invoice.checksum}) via ${source === "url_fragment" ? "#invoice= URL fragment" : source === "pasted_link" ? "verified invoice link" : "local invoice builder"}.`,
+        });
+        return res.csv;
+      });
+    },
+    [],
+  );
+
+  // Auto-import #invoice=... (or ?invoice=...) when Finance opens a contractor payment request link
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const processLocationInvoice = () => {
+      const candidate = window.location.hash.includes("invoice=")
+        ? window.location.hash
+        : window.location.search.includes("invoice=")
+          ? window.location.search
+          : "";
+      if (!candidate) return;
+      const parsed = parseContractorInvoiceLink(candidate);
+      if (!parsed.ok) {
+        setInvoiceImportBanner({ ok: false, message: `Rejected invoice URL: ${parsed.error}` });
+        return;
+      }
+      handleImportInvoice(parsed.invoice, "url_fragment");
+    };
+    processLocationInvoice();
+    window.addEventListener("hashchange", processLocationInvoice);
+    return () => window.removeEventListener("hashchange", processLocationInvoice);
+  }, [handleImportInvoice]);
 
   const handleCsvUpload = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -278,6 +325,18 @@ export function PayrollPlanner() {
           </label>
         </div>
 
+        {invoiceImportBanner && (
+          <div
+            className={`notice ${invoiceImportBanner.ok ? "notice-pass" : "notice-fail"}`}
+            role={invoiceImportBanner.ok ? "status" : "alert"}
+            data-testid={invoiceImportBanner.ok ? "invoice-auto-import-banner" : "invoice-auto-import-error"}
+            style={{ marginBlockEnd: "0.75rem" }}
+          >
+            <strong>{invoiceImportBanner.ok ? "Contractor Invoice Imported:" : "Invoice Integrity Failure:"}</strong>{" "}
+            {invoiceImportBanner.message}
+          </div>
+        )}
+
         <div className="field" style={{ marginBlockEnd: "0.85rem" }}>
           <label htmlFor="payroll-csv-input">
             Payroll Manifest CSV ({plan.lines.length} parsed lines · Total {formatTokenAmount(plan.totalLines)} USDT)
@@ -292,6 +351,62 @@ export function PayrollPlanner() {
             }}
           />
         </div>
+
+        {plan.lines.length > 0 && (
+          <div
+            tabIndex={0}
+            role="region"
+            aria-labelledby="payroll-manifest-table-caption"
+            className="table-wrapper"
+            style={{ marginBlockEnd: "0.85rem" }}
+          >
+            <table className="data-table" data-testid="payroll-manifest-table">
+              <caption id="payroll-manifest-table-caption">
+                Active /pay Payroll Manifest Line Items ({plan.lines.length} lines · {formatTokenAmount(plan.totalLines)} USDT)
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Line</th>
+                  <th scope="col">Contractor</th>
+                  <th scope="col">Rail</th>
+                  <th scope="col">Destination</th>
+                  <th scope="col" className="align-right">
+                    Amount (USDT)
+                  </th>
+                  <th scope="col">Memo</th>
+                </tr>
+              </thead>
+              <tbody>
+                {plan.lines.map((line) => {
+                  const dest =
+                    line.method === "private"
+                      ? `${line.address.split(",")[0]?.slice(0, 12) ?? line.address.slice(0, 12)}…${line.address.split(",")[0]?.slice(-6) ?? ""} (shielded)`
+                      : line.address
+                        ? `${line.address.slice(0, 10)}…${line.address.slice(-6)}`
+                        : "—";
+                  return (
+                    <tr key={`${line.seq}-${line.lineId}`} data-testid={`payroll-row-${line.lineId}`}>
+                      <th scope="row" className="mono">
+                        #{line.seq} {line.lineId}
+                      </th>
+                      <td data-label="Contractor">{line.payee}</td>
+                      <td data-label="Rail" className="mono">
+                        {line.method}
+                      </td>
+                      <td data-label="Destination" className="mono">
+                        {dest}
+                      </td>
+                      <td data-label="Amount (USDT)" className="mono align-right">
+                        {formatExactWeiDecimal(line.amount, 18)}
+                      </td>
+                      <td data-label="Memo">{line.memo || "—"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
 
         <div className="form-grid" style={{ marginBlockEnd: "0.85rem" }}>
           <div className="field">
@@ -486,6 +601,9 @@ export function PayrollPlanner() {
           payout, {LIVE_PRIVATE_ROUTING_PROOF.totalNetFeeUsd} net fee, 0 wei delta, separate audit scope).
         </div>
       </section>
+
+      {/* Contractor Request Shielded Payment: Tamper-Proof #invoice= Link & Local SVG QR */}
+      <ContractorInvoiceWidget onImportInvoice={handleImportInvoice} autoFocusTrigger={invoiceFocusTrigger} />
 
       {/* Zero-Network In-Browser EIP-191 Payroll Manifest Signer */}
       <section className="ledger-card" aria-labelledby="eip191-signer-heading" data-testid="eip191-manifest-signer">

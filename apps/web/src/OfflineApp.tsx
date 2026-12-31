@@ -57,8 +57,9 @@ export function OfflineApp() {
               <span className="brand-eyebrow">Veilroll Air-Gapped Auditor · BNB Smart Chain Mainnet</span>
               <h1 className="brand-title">Veilroll Offline Auditor</h1>
               <p className="brand-subtitle" data-testid="offline-mode-subtitle">
-                This audit page works offline. Verify raw BSC receipts, contractor payslips, and pinned Sigstore enclave
-                provenance locally with strict <span className="mono">connect-src &apos;none&apos;</span>.
+                &ldquo;Verify what someone says without compromising their privacy.&rdquo; This audit page works offline:
+                verify raw BSC receipts, BN254 Poseidon4 proofs, Fulcio/Rekor Sigstore attestations, and export a
+                single-file auditor bundle under strict <span className="mono">connect-src &apos;none&apos;</span>.
               </p>
             </div>
             <div className="zero-network-strip" role="note" aria-label="Air-gapped offline boundary">

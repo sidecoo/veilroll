@@ -23,6 +23,9 @@ function resolveInitialTab(propTab?: TabId): TabId {
     return "payer";
   }
   if (typeof window !== "undefined") {
+    const hash = window.location.hash || "";
+    const search = window.location.search || "";
+    if (hash.includes("invoice=") || search.includes("invoice=")) return "payer";
     const p = window.location.pathname.toLowerCase();
     if (p === "/pay" || p.startsWith("/pay/")) return "payer";
     if (p === "/audit" || p.startsWith("/audit/")) return "auditor";
@@ -36,13 +39,18 @@ export function App({ initialTab }: { initialTab?: TabId } = {}) {
   const [activeTab, setActiveTab] = useState<TabId>(() => resolveInitialTab(initialTab));
   const [auditorDataset, setAuditorDataset] = useState<AuditorDatasetMode>("mainnet_bundle");
   const [auditorCheat, setAuditorCheat] = useState<CheatId>("none");
+  const [invoiceFocusTrigger, setInvoiceFocusTrigger] = useState(0);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const onPopState = () => setActiveTab(resolveInitialTab());
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
+    const onPopOrHash = () => setActiveTab(resolveInitialTab());
+    window.addEventListener("popstate", onPopOrHash);
+    window.addEventListener("hashchange", onPopOrHash);
+    return () => {
+      window.removeEventListener("popstate", onPopOrHash);
+      window.removeEventListener("hashchange", onPopOrHash);
+    };
   }, []);
 
   const selectTab = (next: TabId) => {
@@ -74,6 +82,11 @@ export function App({ initialTab }: { initialTab?: TabId } = {}) {
       e.preventDefault();
       selectByIndex(TABS.length - 1);
     }
+  };
+
+  const openInvoiceRequest = () => {
+    setActiveTab("payer");
+    setInvoiceFocusTrigger((n) => n + 1);
   };
 
   const openTamperLab = () => {
@@ -174,6 +187,7 @@ export function App({ initialTab }: { initialTab?: TabId } = {}) {
           {activeTab === "overview" && (
             <OverviewPage
               onOpenPay={() => selectTab("payer")}
+              onOpenInvoiceRequest={openInvoiceRequest}
               onOpenTamperLab={openTamperLab}
               onOpenAuditorPr={openPrivateRoutingInAuditor}
               onOpenContractor={() => selectTab("contractor")}
@@ -187,7 +201,7 @@ export function App({ initialTab }: { initialTab?: TabId } = {}) {
           hidden={activeTab !== "payer"}
           tabIndex={activeTab === "payer" ? 0 : undefined}
         >
-          {activeTab === "payer" && <PayrollPlanner />}
+          {activeTab === "payer" && <PayrollPlanner invoiceFocusTrigger={invoiceFocusTrigger} />}
         </div>
 
         <div

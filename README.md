@@ -100,15 +100,15 @@ Veilroll's architecture builds on established cryptography research and standard
 
 All artifacts, red-team remediation records ([`docs/REDTEAM-REPORT.md`](docs/REDTEAM-REPORT.md) — **23/23 findings fixed**: 13 Gate-3 + 2 Gate-5 + 8 Gate-6), and observed on-chain hashes are indexed in [`evidence.json`](evidence.json).
 
-### Automated Test Suites (283 / 283 Passing)
+### Automated Test Suites (288 / 288 Passing)
 
 | Package | Command | Result | Scope |
 |---|---|---|---|
 | `@veilroll/core` | `npm test -w packages/core` | **24 / 24** (2 files) | Pure-JS SHA-256 & 64-hex padding, BN254 Poseidon4, v1 + v2 `2^8` padded payslips, `private_routing` & `DepositOnChainUtxos` parsing, 3-tier `AuditBundleV2` verifier, 2026-12-30 4-layer Sigstore × Live GCP AMD SEV WebCrypto RS256 verifier (incl. `aud` ↔ `verificationPublicKey` binding & rotation detection), `exportSplitManifestCsv` + `parentLineId` round-trip, legacy-note double-spend proofs, Corporate EIP-191 Delegation, `@hinkal/mcp@0.0.8` Policy Guard, Privacy Firewall, and lossless accounting CSV |
 | `@veilroll/audit` | `npm test -w packages/audit` | **180 / 180** (13 files) | Reconciliation, closed-loop `parentLineId` split-leg reconciliation (incl. `--original-manifest` expected-total verification), 2026-12-24 Private Routing live receipt reconciliation (1/1 Poseidon4 match, 0 wei delta), all red-team regressions (`G5-01`, deposit siphon, relayer fee, period replay, double-spend), zero-Hinkal-call & CLI canary redaction isolation, RFC 4180 CSV properties, 1,337-leaf Merkle root parity |
-| `@veilroll/runner` | `npm test -w packages/runner` | **48 / 48** (4 files) | Exclusive `O_CREAT \| O_EXCL` lockfile, crash recovery, strict Private Routing `checkScheduledStatus` + `deposit_failed` + ERC-20 `Transfer` settlement checks (incl. negative tests & pure-PR skip of redundant deposit/refund), `run-v6-batch-pr.ts` mandatory `--recipients` / `nonce === 0` / fsync WAL + `--resume` / merged-tx receipt verification, dual-armed gate, caps, fsync journal |
+| `@veilroll/runner` | `npm test -w packages/runner` | **49 / 49** (4 files) | Exclusive `O_CREAT \| O_EXCL` lockfile, crash recovery, strict Private Routing `checkScheduledStatus` + `deposit_failed` + ERC-20 `Transfer` settlement checks (incl. negative tests & pure-PR skip of redundant deposit/refund), `run-v6-batch-pr.ts` mandatory `--recipients` / `nonce === 0` / 1→3 standard equal-denomination `--quote` & merged-tx evidence dedupe / fsync WAL + `--resume` receipt verification, dual-armed gate, caps, fsync journal |
 | `@veilroll/mcp` | `npm test -w packages/mcp` | **7 / 7** (1 file) | All 5 offline MCP tools, hard rejection of keys/mnemonics, strict `untrusted_text` quarantine, esbuild dependency-graph isolation, runtime network-block test |
-| `@veilroll/web` | `cd apps/web && npm test` | **24 / 24** (1 file) | Executive Overview 3-perspective switcher, Live `/pay` Console + mixed-manifest/placeholder guards + `executeLiveHinkalPayout` & `resumeLivePrivateRoutingCheck` tests + executable `parentLineId` split CSV compiler, dynamic Layer-4 upstream Enclave rotation checks, 2026-12-18 4-tx & 2026-12-24 PR-01 2-tx interactive 3-tier Auditor + 6 tamper attacks, standalone `/offline.html` air-gapped app (`connect-src 'none'`), split CSP `_headers` verification, real `L001` v1 & v2 slips, EIP-191 local wallet signing, zero duplicate crypto / zero external CDNs |
+| `@veilroll/web` | `cd apps/web && npm test` | **28 / 28** (1 file) | Executive Overview 3-perspective switcher & 5 enterprise security benchmarks, Request Shielded Payment tamper-proof `#invoice=` link + local ISO 18004 SVG QR + `/pay` auto-import & manifest table, Live `/pay` Console + mixed-manifest/placeholder guards + `executeLiveHinkalPayout` & `resumeLivePrivateRoutingCheck` tests + executable `parentLineId` split CSV compiler, dynamic Layer-4 upstream Enclave rotation checks, 2026-12-18 4-tx & 2026-12-24 PR-01 2-tx interactive 3-tier Auditor + 6 tamper attacks, standalone `/offline.html` air-gapped app (`connect-src 'none'`) + single-file Verified Audit Proof JSON / self-contained HTML report export, split CSP `_headers` verification, real `L001` v1 & v2 slips, EIP-191 local wallet signing, zero duplicate crypto / zero external CDNs |
 
 ### Stryker Mutation Audit (`@veilroll/audit`, 6-Module Baseline)
 
@@ -146,8 +146,8 @@ npm run verify:consistency
 # Re-verify full leaf-0 Merkle root against dual public BSC RPCs
 npx tsx packages/audit/scripts/verify-root.ts packages/audit/test/fixtures/hinkal-newcommitments-all-1337.jsonl
 
-# Quote a 1->2 standard-denomination (0.50 + 0.50 USDT) BSC Mainnet Private Routing batch (read-only, 0 funds)
-npm run v6-batch-pr -w packages/runner -- --amounts 0.50,0.50 --delay-seconds 900
+# Quote a 1->3 standard equal-denomination (0.50 + 0.50 + 0.50 USDT) BSC Mainnet Private Routing batch (read-only, 0 funds)
+npm run v6-batch-pr -w packages/runner -- --quote --amounts 0.50,0.50,0.50 --delay-seconds 900
 
 # Execute a fresh-payer multi-recipient Private Routing batch & auto-verify all ERC-20 withdrawal receipts (armed)
 VEILROLL_ARMED=1 VEILROLL_KEY_FILE=<fresh-payer-key-file> npm run v6-batch-pr -w packages/runner -- \

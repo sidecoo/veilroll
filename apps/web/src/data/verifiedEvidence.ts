@@ -291,11 +291,11 @@ export const CORE_TEST_SUMMARY = {
   coreFiles: 2,
   auditTests: 180,
   auditFiles: 13,
-  runnerTests: 48,
+  runnerTests: 49,
   runnerFiles: 4,
   mcpTests: 7,
   mcpFiles: 1,
-  backendTotal: 259,
+  backendTotal: 260,
   failed: 0,
   verifiedDate: "2026-12-31",
 } as const;

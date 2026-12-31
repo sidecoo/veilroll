@@ -102,6 +102,7 @@ export interface BatchQuoteReport {
   recipientCount: number;
   usingPlaceholderRecipients?: boolean;
   standardDenominationsOnly: boolean;
+  equalDenominationBatch: boolean;
   delaySeconds: number;
   perRecipient: {
     index: number;
@@ -376,6 +377,10 @@ export function assertExecuteRecipientsSafe(
 export function parseBatchCliArgs(args: string[]): ParsedBatchCliOptions {
   const resumeWalPath = parseCliOpt(args, "resume");
   const execute = args.includes("--execute");
+  const explicitQuote = args.includes("--quote");
+  if (execute && explicitQuote) {
+    throw new Error("Conflicting flags: cannot combine --quote and --execute");
+  }
   const updateEvidence = args.includes("--update-evidence");
   const allowReusedPayer = args.includes("--allow-reused-payer");
   const allowReusedRecipients = args.includes("--allow-reused-recipients");
@@ -512,6 +517,8 @@ export function buildBatchQuote(args: {
     recipientCount: args.specs.length,
     ...(args.usingPlaceholderRecipients ? { usingPlaceholderRecipients: true } : {}),
     standardDenominationsOnly: args.specs.every((s) => stdSet.has(s.amountDecimal)),
+    equalDenominationBatch:
+      args.specs.length > 0 && args.specs.every((s) => s.amountWei === args.specs[0]!.amountWei),
     delaySeconds: args.delaySeconds,
     perRecipient,
     totalNetPayoutUsdt: formatUnits(totalNetWei, 18),
@@ -740,13 +747,30 @@ export function appendBatchEvidence(args: {
     });
   }
 
+  // Group withdrawal legs by txHash so relayer-merged multi-recipient transactions produce one deduplicated evidence entry
+  const byWithdrawHash = new Map<string, typeof args.verification.matchedRecipients>();
   for (const r of args.verification.matchedRecipients) {
-    if (!existingRefs.has(r.withdrawTxHash.toLowerCase())) {
+    const low = r.withdrawTxHash.toLowerCase();
+    const bucket = byWithdrawHash.get(low);
+    if (bucket) bucket.push(r);
+    else byWithdrawHash.set(low, [r]);
+  }
+
+  for (const [lowHash, group] of byWithdrawHash.entries()) {
+    if (!existingRefs.has(lowHash)) {
+      existingRefs.add(lowHash);
+      const first = group[0]!;
+      const summaryLegs = group
+        .map(
+          (r) =>
+            `${formatUnits(BigInt(r.amountWei), 18)} USDT to ${r.address} (logIndex ${r.logIndex})`,
+        )
+        .join("; ");
       additions.push({
         kind: "tx",
         chain: "bsc",
-        ref: r.withdrawTxHash,
-        what: `Live Veilroll v6 batch Private Routing relayed withdrawal leg (scheduleId ${args.scheduleId}, block ${r.blockNumber.toLocaleString()}): ${formatUnits(BigInt(r.amountWei), 18)} USDT net payout to ${r.address} (ERC-20 Transfer logIndex ${r.logIndex}) + ${formatUnits(BigInt(r.relayerFeeWei), 18)} USDT relayer fee`,
+        ref: first.withdrawTxHash,
+        what: `Live Veilroll v6 batch Private Routing relayed withdrawal (scheduleId ${args.scheduleId}, block ${first.blockNumber.toLocaleString()}, ${group.length} recipient leg${group.length > 1 ? "s" : ""}): ${summaryLegs} + ${formatUnits(BigInt(first.relayerFeeWei), 18)} USDT relayer fee`,
         at: args.atIso,
       });
     }

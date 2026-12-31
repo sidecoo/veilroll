@@ -14,6 +14,10 @@ import {
 } from "@veilroll/core/src/index.js";
 import type { LiveEnclaveCrossCheckResult } from "../lib/liveEnclaveClient";
 import { CHEAT_OPTIONS, LEGACY_DOUBLE_SPEND_MATH_DEMO, applyMainnetBundleCheat, type CheatId } from "../lib/auditor";
+import {
+  buildSelfContainedOfflineReportHtml,
+  buildVerifiedAuditProofPackage,
+} from "../lib/offlineAuditExport";
 import { MAINNET_AUDIT_BUNDLE_2026_12_18 } from "../data/mainnetProofBundle";
 import { MAINNET_PRIVATE_ROUTING_BUNDLE_2026_12_24 } from "../data/mainnetPrivateRoutingBundle";
 import { MERKLE_ROOT_PROOF } from "../data/verifiedEvidence";
@@ -319,6 +323,43 @@ export function AuditorWorkbench({
     setExportNote("Downloaded self-contained zero-secret AuditBundleV2 JSON.");
   };
 
+  const handleDownloadVerifiedAuditProofJson = () => {
+    if (!activeBundle || !bundleResult) return;
+    const pkg = buildVerifiedAuditProofPackage({
+      bundle: activeBundle,
+      bundleResult,
+      enclaveResult,
+      offlineOnly,
+    });
+    triggerDownload(
+      `veilroll-${activeBundle.auditEnvelope.fields.period}-verified-audit-proof.json`,
+      JSON.stringify(pkg, null, 2) + "\n",
+      "application/json;charset=utf-8",
+    );
+    setExportNote(
+      `Downloaded Single-File Verified Audit Proof JSON (proofPackageSha256 ${pkg.digests.proofPackageSha256.slice(0, 12)}… · reportHash, BN254 Poseidon4 Merkle root, Fulcio/Rekor Sigstore checks & EIP-191 signatures).`,
+    );
+  };
+
+  const handleDownloadSelfContainedReportHtml = () => {
+    if (!activeBundle || !bundleResult) return;
+    const pkg = buildVerifiedAuditProofPackage({
+      bundle: activeBundle,
+      bundleResult,
+      enclaveResult,
+      offlineOnly,
+    });
+    const html = buildSelfContainedOfflineReportHtml(pkg);
+    triggerDownload(
+      `veilroll-${activeBundle.auditEnvelope.fields.period}-offline-audit-report.html`,
+      html,
+      "text/html;charset=utf-8",
+    );
+    setExportNote(
+      `Downloaded Self-Contained Air-Gapped HTML Audit Report (connect-src 'none', zero scripts, embeds full Verified Audit Proof JSON).`,
+    );
+  };
+
   const isAttestedRootChecked =
     bundleResult?.tier3ViewingKeyBoundary.status === "ATTESTED_BY_CLI_AUDITOR" &&
     bundleResult.tier3ViewingKeyBoundary.rootCheckOk === true;
@@ -495,17 +536,42 @@ export function AuditorWorkbench({
                 </p>
               </div>
               <div className="control-bar no-print">
+                <button
+                  type="button"
+                  className="btn btn-active"
+                  data-testid="download-verified-audit-proof-json"
+                  onClick={handleDownloadVerifiedAuditProofJson}
+                >
+                  Download Verified Audit Proof JSON
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  data-testid="download-self-contained-report-html"
+                  onClick={handleDownloadSelfContainedReportHtml}
+                >
+                  Download Self-Contained Report (.html)
+                </button>
                 <button type="button" className="btn" data-testid="export-csv-btn" onClick={handleExportAccountingCsv}>
                   Export Lossless Accounting CSV
                 </button>
                 <button type="button" className="btn btn-subtle" onClick={() => window.print()}>
-                  Print / Save Reconciliation Report
+                  Print / Save PDF
                 </button>
                 <button type="button" className="btn btn-subtle" onClick={handleDownloadBundle}>
-                  Download Bundle JSON
+                  Raw AuditBundleV2 JSON
                 </button>
               </div>
             </div>
+
+            {offlineOnly && (
+              <div className="notice notice-pass offline-bundle-bar no-print" data-testid="offline-auditor-bundle-callout">
+                <strong>Single-File Offline Auditor Bundle:</strong>{" "}
+                <em>&ldquo;Verify what someone says without compromising their privacy.&rdquo;</em> One-click export bundles{" "}
+                <span className="mono">reportHash</span>, BN254 Poseidon4 Merkle root (1,363 leaves), Fulcio/Rekor Sigstore
+                enclave verification, and EIP-191 signatures into a standalone zero-secret audit artifact.
+              </div>
+            )}
 
             {exportNote && (
               <div className="notice notice-pass no-print" style={{ marginBlockEnd: "0.9rem" }} role="status">

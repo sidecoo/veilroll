@@ -24,6 +24,16 @@ import {
 } from "../lib/hinkalBrowserClient";
 import { fetchAndVerifyLiveEnclaveAttestation } from "../lib/liveEnclaveClient";
 import {
+  appendInvoiceToManifestCsv,
+  buildContractorInvoiceLink,
+  parseContractorInvoiceLink,
+} from "../lib/invoiceLink";
+import { buildStandaloneQrSvgDocument, encodeQrCode } from "../lib/localQrSvg";
+import {
+  buildSelfContainedOfflineReportHtml,
+  buildVerifiedAuditProofPackage,
+} from "../lib/offlineAuditExport";
+import {
   OFFICIAL_HINKAL_ENCLAVE_SNAPSHOT,
   TOPIC_TRANSFER,
   HINKAL_BSC,
@@ -286,7 +296,7 @@ describe("v6 Executive Overview, Dual-Boundary Pay Console, Offline App & 5-Tab 
     expect(screen.getByTestId("visibility-matrix")).toBeInTheDocument();
     expect(screen.getByTestId("mutation-score-badge")).toHaveTextContent("STRYKER 94.86%");
     expect(screen.getByTestId("evidence-count")).toHaveTextContent(String(EVIDENCE_ITEMS.length));
-    expect(screen.getByTestId("backend-test-summary")).toHaveTextContent(/259 passed · 0 failed/);
+    expect(screen.getByTestId("backend-test-summary")).toHaveTextContent(/260 passed · 0 failed/);
 
     // Keyboard tab navigation (ArrowLeft from Evidence returns to Contractor)
     fireEvent.keyDown(screen.getByRole("tab", { name: /Evidence/i }), { key: "ArrowLeft" });
@@ -658,5 +668,221 @@ describe("/pay Live Client Guards, Polling/Resume & Dynamic Layer-4 Enclave Rota
     expect(rotatedRes.result.ok).toBe(false);
     expect(rotatedRes.upstreamRotated).toBe(true);
     expect(rotatedRes.upstreamSyncPending).toBe(true);
+  });
+});
+
+describe("Contractor Invoice Links, Local ISO 18004 SVG QR, 5 Security Benchmarks & Single-File Offline Auditor Bundle", () => {
+  it("encodes short & long Hinkal shielded invoice URLs into valid local ISO 18004 SVG QR matrices with zero external calls", () => {
+    const shortQr = encodeQrCode("https://veilroll.sidecoo.com/pay#invoice=demo", { ecc: "M" });
+    expect(shortQr.version).toBeGreaterThanOrEqual(2);
+    expect(shortQr.size).toBe(shortQr.version * 4 + 17);
+    // Verify 7x7 finder outer ring + 3x3 center at top-left, top-right, bottom-left
+    expect(shortQr.modules[0]![0]).toBe(true);
+    expect(shortQr.modules[3]![3]).toBe(true);
+    expect(shortQr.modules[1]![1]).toBe(false);
+    expect(shortQr.modules[0]![shortQr.size - 1]).toBe(true);
+    expect(shortQr.modules[shortQr.size - 1]![0]).toBe(true);
+    // Verify dark module at (col=8, row=size-8)
+    expect(shortQr.modules[shortQr.size - 8]![8]).toBe(true);
+    // Verify timing patterns alternate along row 6 and col 6
+    expect(shortQr.modules[6]![8]).toBe(true);
+    expect(shortQr.modules[6]![9]).toBe(false);
+    expect(shortQr.svgPath.length).toBeGreaterThan(20);
+
+    // Full Hinkal Mode B shielded invoice URL (~450+ bytes) must encode cleanly without throwing
+    const shieldedLink = buildContractorInvoiceLink({
+      payee: "Core ZK Contractor",
+      method: "private",
+      address: PRIVATE_ADDR_1,
+      amount: "125.50",
+      memo: "2026-12 shielded milestone",
+    });
+    const longQr = encodeQrCode(shieldedLink.url);
+    expect(longQr.version).toBeGreaterThanOrEqual(10);
+    expect(longQr.svgPath.length).toBeGreaterThan(100);
+
+    const svgDoc = buildStandaloneQrSvgDocument(longQr, "Veilroll Invoice QR");
+    expect(svgDoc).toContain("<svg");
+    expect(svgDoc).toContain(longQr.svgPath);
+    expect(svgDoc).not.toMatch(/https?:\/\/(?!www\.w3\.org\/2000\/svg)/i);
+    expect(fetchCalls).toEqual([]);
+  });
+
+  it("builds, verifies, rejects tampered contractor invoice links, and deduplicates CSV manifest import", () => {
+    const builtPr = buildContractorInvoiceLink({
+      payee: "Security Auditor",
+      method: "private_routing",
+      address: "0x2222222222222222222222222222222222222222",
+      amount: "0.50",
+      memo: "sprint-42",
+    });
+    expect(builtPr.fragment).toMatch(/^#invoice=[A-Za-z0-9_-]+\.[0-9a-f]{16}$/);
+
+    const okParsed = parseContractorInvoiceLink(builtPr.url);
+    expect(okParsed.ok).toBe(true);
+    if (okParsed.ok) {
+      expect(okParsed.invoice.payee).toBe("Security Auditor");
+      expect(okParsed.invoice.method).toBe("private_routing");
+      expect(okParsed.invoice.amount).toBe("0.50");
+      expect(okParsed.invoice.checksum).toBe(builtPr.invoice.checksum);
+    }
+
+    // Tampered checksum or truncated payload fails closed
+    const badChecksum = builtPr.url.slice(0, -1) + (builtPr.url.endsWith("0") ? "1" : "0");
+    const badRes = parseContractorInvoiceLink(badChecksum);
+    expect(badRes.ok).toBe(false);
+    if (!badRes.ok) expect(badRes.error).toMatch(/checksum mismatch/i);
+
+    const truncated = parseContractorInvoiceLink(builtPr.fragment.slice(0, 20));
+    expect(truncated.ok).toBe(false);
+
+    // Shielded Mode B invoice link round-trip + manifest CSV append + idempotent dedupe
+    const builtShielded = buildContractorInvoiceLink({
+      payee: "Shielded Engineer",
+      method: "private",
+      address: PRIVATE_ADDR_1,
+      amount: "250",
+      memo: "dec-retainer",
+    });
+    const parsedShielded = parseContractorInvoiceLink(builtShielded.fragment);
+    expect(parsedShielded.ok).toBe(true);
+    if (parsedShielded.ok) {
+      const app1 = appendInvoiceToManifestCsv(BATCH_PRIVATE_ROUTING_CSV, parsedShielded.invoice);
+      expect(app1.alreadyPresent).toBe(false);
+      expect(app1.lineId).toBe("INV-01");
+      expect(app1.seq).toBe(3);
+      expect(app1.csv).toContain("Shielded Engineer");
+      expect(parseManifestCsv(app1.csv, { [USDT_BSC]: 18 })).toHaveLength(3);
+
+      // Re-importing the exact same invoice deduplicates cleanly
+      const app2 = appendInvoiceToManifestCsv(app1.csv, parsedShielded.invoice);
+      expect(app2.alreadyPresent).toBe(true);
+      expect(app2.csv).toBe(app1.csv);
+    }
+  });
+
+  it("renders 5 enterprise security benchmarks on Overview and auto-imports verified #invoice= links into /pay payroll table", () => {
+    // 1. Overview security benchmarks + quick-entry button to Request Shielded Payment
+    render(<App />);
+    expect(screen.getByTestId("security-benchmarks-table")).toBeInTheDocument();
+    expect(screen.getByTestId("benchmark-row-zero-custody")).toHaveTextContent(/0 POST requests/i);
+    expect(screen.getByTestId("benchmark-row-all-four-patterns")).toHaveTextContent(/Mode B Shielded→Shielded/i);
+    expect(screen.getByTestId("benchmark-row-split-csp")).toHaveTextContent(/connect-src 'none'/i);
+    expect(screen.getByTestId("benchmark-row-enclave-attestation")).toHaveTextContent(/PR #4/i);
+    expect(screen.getByTestId("benchmark-row-poseidon-conservation")).toHaveTextContent(/0n wei conservation delta/i);
+    expect(screen.getByTestId("upstream-pr4-link")).toHaveAttribute(
+      "href",
+      "https://github.com/Hinkal-Protocol/Hinkal-API-Enclave/pull/4",
+    );
+
+    // Quick-entry button navigates to /pay and shows ContractorInvoiceWidget with local SVG QR
+    fireEvent.click(screen.getByTestId("cta-request-payment"));
+    expect(screen.getByTestId("contractor-invoice-widget")).toBeInTheDocument();
+    expect(screen.getByTestId("invoice-local-qr-svg")).toBeInTheDocument();
+
+    // Test tamper rejection directly inside widget
+    fireEvent.click(screen.getByTestId("invoice-test-tamper-btn"));
+    expect(screen.getByTestId("invoice-paste-status")).toHaveTextContent(/checksum mismatch/i);
+
+    // Direct append adds INV-01 to /pay payroll manifest table
+    fireEvent.click(screen.getByTestId("invoice-append-to-pay-btn"));
+    expect(screen.getByTestId("payroll-row-INV-01")).toBeInTheDocument();
+    cleanup();
+
+    // 2. Opening /pay with a verified #invoice= URL hash auto-routes to /pay and auto-imports the line item
+    const freshInvoice = buildContractorInvoiceLink({
+      payee: "Hash Auto-Import Payee",
+      method: "private_routing",
+      address: "0x4444444444444444444444444444444444444444",
+      amount: "1.00",
+      memo: "auto-hash-test",
+    });
+    const prevHash = window.location.hash;
+    try {
+      window.location.hash = freshInvoice.fragment;
+      render(<App />);
+      expect(screen.getByTestId("live-pay-console")).toBeInTheDocument();
+      expect(screen.getByTestId("invoice-auto-import-banner")).toHaveTextContent(/Hash Auto-Import Payee/i);
+      expect(screen.getByTestId("payroll-row-INV-01")).toHaveTextContent(/1\.00|1/);
+      cleanup();
+
+      // Tampered #invoice= hash fails closed with error alert and does NOT insert INV-01
+      window.location.hash = freshInvoice.fragment.slice(0, -1) + (freshInvoice.fragment.endsWith("a") ? "b" : "a");
+      render(<App />);
+      expect(screen.getByTestId("invoice-auto-import-error")).toHaveTextContent(/checksum mismatch/i);
+      expect(screen.queryByTestId("payroll-row-INV-01")).not.toBeInTheDocument();
+      cleanup();
+    } finally {
+      window.location.hash = prevHash;
+    }
+    expect(fetchCalls).toEqual([]);
+  });
+
+  it("exports Single-File Offline Auditor Bundle (Verified Audit Proof JSON & air-gapped HTML) from /offline with reportHash, Poseidon4 root, Sigstore & EIP-191", () => {
+    const bundleResult = verifyAuditBundle(MAINNET_AUDIT_BUNDLE_2026_12_18, "built-in-mainnet-proof");
+    const enclaveResult = verifyEnclaveAttestation({
+      digestTxt: OFFICIAL_HINKAL_ENCLAVE_SNAPSHOT.digestTxt,
+      bundleJson: OFFICIAL_HINKAL_ENCLAVE_SNAPSHOT.bundleJson,
+    });
+    const pkg = buildVerifiedAuditProofPackage({
+      bundle: MAINNET_AUDIT_BUNDLE_2026_12_18,
+      bundleResult,
+      enclaveResult,
+      offlineOnly: true,
+      generatedAtUtc: "2026-12-31T02:45:00.000Z",
+    });
+
+    expect(pkg.schema).toBe("veilroll/v6/verified-audit-proof");
+    expect(pkg.principle).toBe("Verify what someone says without compromising their privacy.");
+    expect(pkg.airGapBoundary.contentSecurityPolicy).toBe("connect-src 'none'");
+    expect(pkg.airGapBoundary.outboundNetworkRequests).toBe(0);
+    expect(pkg.digests.cliReportHash).toBe("4aed045bc0ee2078fc265342d5a5cb25e7e0915e7af9ce65ec6efba032cf7f1c");
+    expect(pkg.digests.cliReportHashMatched).toBe(true);
+    expect(pkg.digests.proofPackageSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(pkg.bn254Poseidon4Merkle.fullTreeLeafCount).toBe(1363);
+    expect(pkg.bn254Poseidon4Merkle.fullTreePoseidonRoot).toBe(
+      "0x0927888b767711fe268bdbbdb0e824477f56f3d4517b53bc101c436f24f82232",
+    );
+    expect(pkg.bn254Poseidon4Merkle.perLinePoseidon4Checks[0]?.matched).toBe(true);
+    expect(pkg.sigstoreEnclaveVerification.ok).toBe(true);
+    expect(pkg.sigstoreEnclaveVerification.checks.fulcioCaSignatureOk).toBe(true);
+    expect(pkg.sigstoreEnclaveVerification.checks.rekorSetSignatureOk).toBe(true);
+    expect(pkg.sigstoreEnclaveVerification.checks.ecdsaP256SignatureOk).toBe(true);
+    expect(pkg.eip191Signatures.payerManifestEnvelope.verified).toBe(true);
+    expect(pkg.eip191Signatures.payerManifestEnvelope.signature).toMatch(/^0x[0-9a-f]{130}$/i);
+    expect(pkg.eip191Signatures.cliAuditorAttestation.status).toBe("ATTESTED_BY_CLI_AUDITOR");
+    expect(pkg.verdict.conservationDeltaWei).toBe("0");
+
+    const htmlReport = buildSelfContainedOfflineReportHtml(pkg);
+    expect(htmlReport).toContain("connect-src 'none'");
+    expect(htmlReport).toContain("script-src 'none'");
+    expect(htmlReport).toContain(pkg.digests.cliReportHash!);
+    expect(htmlReport).toContain(pkg.bn254Poseidon4Merkle.fullTreePoseidonRoot);
+    expect(htmlReport).not.toMatch(/<script\b/i);
+
+    // Render OfflineApp and verify single-file export buttons work cleanly without outbound fetch
+    const origCreateUrl = URL.createObjectURL;
+    const origRevokeUrl = URL.revokeObjectURL;
+    const createdUrls: string[] = [];
+    URL.createObjectURL = vi.fn(() => {
+      const u = `blob:veilroll-offline-${createdUrls.length}`;
+      createdUrls.push(u);
+      return u;
+    });
+    URL.revokeObjectURL = vi.fn();
+    try {
+      render(<OfflineApp />);
+      expect(screen.getByTestId("offline-auditor-bundle-callout")).toHaveTextContent(
+        /Verify what someone says without compromising their privacy\./i,
+      );
+      fireEvent.click(screen.getByTestId("download-verified-audit-proof-json"));
+      fireEvent.click(screen.getByTestId("download-self-contained-report-html"));
+      expect(createdUrls).toHaveLength(2);
+      expect(fetchCalls).toEqual([]);
+      cleanup();
+    } finally {
+      URL.createObjectURL = origCreateUrl;
+      URL.revokeObjectURL = origRevokeUrl;
+    }
   });
 });

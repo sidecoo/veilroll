@@ -108,8 +108,8 @@
     "kind": "test",
     "chain": "bsc",
     "ref": "packages/runner/test/runner.test.ts",
-    "what": "@veilroll/runner Vitest suite: 48/48 tests passing across 4 files (exclusive O_CREAT|O_EXCL lockfile, verified-tx crash recovery, strict Private Routing checkScheduledStatus polling + deposit_failed handling + scheduled journal persistence + pure-PR skip of redundant deposit/refund + ERC-20 Transfer verification, run-v6-batch-pr.ts mandatory --recipients / nonce===0 / fsync WAL + --resume / merged-withdrawal verification, dual-armed gate, cumulative totalMax & 6-UTXO caps, fsync schema-validated journal)",
-    "at": "2026-12-31T00:45:00Z"
+    "what": "@veilroll/runner Vitest suite: 49/49 tests passing across 4 files (exclusive O_CREAT|O_EXCL lockfile, verified-tx crash recovery, strict Private Routing checkScheduledStatus polling + deposit_failed handling + scheduled journal persistence + pure-PR skip of redundant deposit/refund + ERC-20 Transfer verification, run-v6-batch-pr.ts mandatory --recipients / nonce===0 / 1->3 standard equal-denomination --quote & merged-withdrawal evidence dedupe / fsync WAL + --resume verification, dual-armed gate, cumulative totalMax & 6-UTXO caps, fsync schema-validated journal)",
+    "at": "2026-12-31T02:50:00Z"
   },
   {
     "kind": "test",
@@ -122,8 +122,8 @@
     "kind": "test",
     "chain": "bsc",
     "ref": "apps/web/src/__tests__/app.test.tsx",
-    "what": "@veilroll/web Vitest suite: 24/24 tests passing (Executive Overview 3-perspective switcher, Live /pay Console with lazy @hinkal/common@0.4.2, mixed-manifest & placeholder guards, polling/timeout/resume + ERC-20 receipt checks, dynamic upstream Layer-4 Enclave rotation verification, dual built-in BSC mainnet bundles 12/18 4-tx + 12/24 PR-01 2-tx with 6 tamper attacks, standalone air-gapped /offline.html app with connect-src none, split CSP _headers check, real L001 v1 & v2 slips, local EIP-191 signing, zero duplicate crypto / zero CDNs)",
-    "at": "2026-12-31T00:45:00Z"
+    "what": "@veilroll/web Vitest suite: 28/28 tests passing (Executive Overview 3-perspective switcher & 5 enterprise payroll security benchmarks, Request Shielded Payment tamper-proof #invoice= link + local ISO 18004 SVG QR + /pay auto-import & manifest table, Live /pay Console with lazy @hinkal/common@0.4.2, mixed-manifest & placeholder guards, polling/timeout/resume + ERC-20 receipt checks, dynamic upstream Layer-4 Enclave rotation verification, dual built-in BSC mainnet bundles 12/18 4-tx + 12/24 PR-01 2-tx with 6 tamper attacks, standalone air-gapped /offline.html app with connect-src none & single-file Verified Audit Proof JSON / HTML export, split CSP _headers check, real L001 v1 & v2 slips, local EIP-191 signing, zero duplicate crypto / zero CDNs)",
+    "at": "2026-12-31T02:50:00Z"
   },
   {
     "kind": "audit",
@@ -283,7 +283,7 @@
     "kind": "audit",
     "chain": "bsc",
     "ref": ".github/workflows/ci.yml",
-    "what": "GitHub Actions CI pipeline running typecheck, all 283 tests across 5 packages, static multi-entry web build, and verify-consistency.mjs on Node 22",
-    "at": "2026-12-31T00:45:00Z"
+    "what": "GitHub Actions CI pipeline running typecheck, all 288 tests across 5 packages, static multi-entry web build, and verify-consistency.mjs on Node 22",
+    "at": "2026-12-31T02:50:00Z"
   }
 ]
