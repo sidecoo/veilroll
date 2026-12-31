@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   HINKAL_FOUR_PATTERNS,
+  LIVE_BATCH_PRIVATE_ROUTING_PROOF,
   LIVE_MAINNET_PROOF,
   LIVE_PRIVATE_ROUTING_PROOF,
   MAINNET_EXPOSURE_SLICE,
@@ -28,7 +29,7 @@ const ENTERPRISE_SECURITY_BENCHMARKS = [
     id: "all-four-patterns",
     pillar: "02 · All 4 Hinkal Mainnet Patterns Enabled",
     veilroll:
-      "All 4 official BSC Mainnet paths live & reconciled (6 real txs), including 1→N depositAndWithdraw Private Routing and Mode B Shielded→Shielded internal transfers (1/1 Poseidon4 verified).",
+      "All 4 official BSC Mainnet paths live & reconciled (10 real txs), including a live 1→3 fresh-payer (nonce=0) equal-denomination (0.50 USDT × 3) depositAndWithdraw Private Routing batch and Mode B Shielded→Shielded internal transfers (100% Poseidon4 verified).",
     typical: "Disables Mode B Shielded→Shielded internal transfers or limits execution to 1–2 partial flows.",
   },
   {
@@ -97,7 +98,7 @@ const PERSPECTIVE_ROWS: Record<
       {
         label: "Public Metadata (Candid Scope)",
         publicBatch: "Every address & exact wei visible",
-        veilroll: "Deposits, relayer fees, & Private Routing/public withdrawals (address, amount, count, timestamp) are visible — e.g. PR-01 integration test had a 27s gap (1.024 → 1.00 USDT); v6 batches default to ≥300s delay + fresh nonce=0 payer",
+        veilroll: "Deposits, relayer fees, & Private Routing/public withdrawals (address, amount, count, timestamp) remain public — our 2026-12-31 1→3 batch uses a fresh nonce=0 payer (0x5Fa0…4FBe) and equal 0.50 USDT × 3 outputs (relayers settled +58s–+61s after 300s requested delay)",
         shielded: false,
       },
     ],
@@ -155,9 +156,9 @@ const PERSPECTIVE_ROWS: Record<
         shielded: true,
       },
       {
-        label: "2026-12-24 Private Routing (PR-01)",
+        label: "2026-12-31 1→3 Batch Private Routing",
         publicBatch: "Unverified bridge/relay receipts",
-        veilroll: "PASS · 0 wei delta · DepositOnChainUtxos Poseidon4 1/1 match (blk 141,260,155–216)",
+        veilroll: "PASS · 0 wei delta · 3/3 DepositOnChainUtxos Poseidon4 match (0.50 USDT × 3, fresh nonce=0 payer 0x5Fa0…4FBe, blk 142,532,476–612)",
         shielded: true,
       },
       {
@@ -220,8 +221,9 @@ export function OverviewPage({
               </a>
             </div>
             <p className="hero-meta">
-              <strong>6 live BSC mainnet transactions</strong> across <strong>4 Hinkal payment paths</strong> · Zero custom
-              contracts · Zero backend servers · No wallet required to explore
+              <strong>10 live BSC mainnet transactions</strong> across <strong>4 Hinkal payment paths</strong> (incl.{" "}
+              <strong>1→3 fresh-payer 0.50 USDT × 3 batch</strong>) · Zero custom contracts · Zero backend servers · No wallet
+              required to explore
             </p>
           </div>
 
@@ -379,22 +381,23 @@ export function OverviewPage({
         )}
       </section>
 
-      {/* Live BSC Mainnet Proof — 4 Hinkal Payment Paths (6 Real Mainnet Txs) */}
+      {/* Live BSC Mainnet Proof — 4 Hinkal Payment Paths (10 Real Mainnet Txs) */}
       <section className="ledger-card" aria-labelledby="paths-heading" data-testid="mainnet-hero-strip">
         <div className="ledger-card-header">
           <div>
             <h3 id="paths-heading" className="ledger-card-title">
-              All 4 Hinkal Payment Paths Live on BNB Smart Chain Mainnet (6 Real Txs)
+              All 4 Hinkal Payment Paths Live on BNB Smart Chain Mainnet (10 Real Txs)
             </h3>
             <p className="ledger-card-subtitle">
               Direct integration with Hinkal&apos;s official BSC mainnet contracts (<span className="mono">0x7cb6…Cfa4</span> &amp;{" "}
-              <span className="mono">DepositOnChainUtxos 0x5c67…02B0</span>). Separate audit scopes: 2026-12-18 4-tx payroll
-              bundle (1,363-leaf root verified at block 140,237,525) + 2026-12-24 2-tx Private Routing proof (blocks
+              <span className="mono">DepositOnChainUtxos 0x5c67…02B0</span>). Three separate audit scopes: 2026-12-31 1→3
+              fresh-payer equal-denomination batch Private Routing (4 txs, blocks 142,532,476–142,532,612) + 2026-12-18 4-tx
+              shielded payroll bundle (1,363-leaf root verified at block 140,237,525) + 2026-12-24 2-tx PR-01 proof (blocks
               141,260,155–141,260,216).
             </p>
           </div>
           <span className="stamp stamp-pass" data-testid="hero-live-patterns-badge">
-            4 PAYMENT PATHS LIVE · 6 MAINNET TXS
+            4 PAYMENT PATHS LIVE · 10 MAINNET TXS
           </span>
         </div>
 
@@ -411,6 +414,20 @@ export function OverviewPage({
                 <span className="stamp stamp-pass" style={{ fontSize: "0.66rem", padding: "0.1rem 0.35rem" }}>
                   {p.statusLabel}
                 </span>{" "}
+                {"batchTxHash" in p && p.batchTxHash && (
+                  <>
+                    <a
+                      href={`https://bscscan.com/tx/${p.batchTxHash}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mono"
+                    >
+                      {p.batchTxLabel ? `${p.batchTxLabel}: ` : ""}
+                      {shortHex(p.batchTxHash, 10, 6)} ↗
+                    </a>
+                    {" · "}
+                  </>
+                )}
                 <a href={`https://bscscan.com/tx/${p.txHash}`} target="_blank" rel="noopener noreferrer" className="mono">
                   {p.primaryTxLabel ? `${p.primaryTxLabel}: ` : ""}
                   {shortHex(p.txHash, 10, 6)} ↗
@@ -435,6 +452,132 @@ export function OverviewPage({
               </span>
             </div>
           ))}
+        </div>
+
+        {/* Highlighted 2026-12-31 1→3 Fresh-Payer Equal-Denomination Batch Private Routing Proof */}
+        <div
+          style={{
+            marginBlockStart: "1rem",
+            paddingTop: "1rem",
+            borderTop: "1px solid var(--border-subtle, rgba(255,255,255,0.12))",
+          }}
+          data-testid="batch-pr-proof-card"
+        >
+          <div className="ledger-card-header" style={{ marginBlockEnd: "0.75rem" }}>
+            <div>
+              <h4 className="ledger-card-title" style={{ fontSize: "1rem" }}>
+                Verified 1→3 Fresh-Payer Equal-Denomination Batch Private Routing ({LIVE_BATCH_PRIVATE_ROUTING_PROOF.date})
+              </h4>
+              <p className="ledger-card-subtitle">
+                Fresh single-period <span className="mono">nonce=0</span> payer{" "}
+                <a
+                  href={`https://bscscan.com/address/${LIVE_BATCH_PRIVATE_ROUTING_PROOF.payer}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mono"
+                >
+                  {shortHex(LIVE_BATCH_PRIVATE_ROUTING_PROOF.payer, 10, 6)} ↗
+                </a>{" "}
+                executed an equal-denomination <strong>{LIVE_BATCH_PRIVATE_ROUTING_PROOF.equalDenominationLabel}</strong> batch (
+                <span className="mono">scheduleId: {LIVE_BATCH_PRIVATE_ROUTING_PROOF.scheduleId}</span>,{" "}
+                <span className="mono">{LIVE_BATCH_PRIVATE_ROUTING_PROOF.totalGrossDepositUsdt} USDT</span> gross,{" "}
+                <strong>
+                  {LIVE_BATCH_PRIVATE_ROUTING_PROOF.depositCommitmentsMatched}/
+                  {LIVE_BATCH_PRIVATE_ROUTING_PROOF.depositCommitmentsTotal} BN254 Poseidon4
+                </strong>{" "}
+                commitments matched, <span className="mono">0</span> wei delta,{" "}
+                <span className="mono">reportHash: {shortHex(LIVE_BATCH_PRIVATE_ROUTING_PROOF.auditReportHash, 10, 6)}</span>).
+              </p>
+            </div>
+            <span className="stamp stamp-pass" data-testid="batch-pr-proof-badge">
+              1→3 BATCH LIVE · 3/3 POSEIDON4 · NONCE=0 PAYER
+            </span>
+          </div>
+
+          <div tabIndex={0} role="region" aria-labelledby="batch-pr-table-caption" className="table-wrapper">
+            <table className="data-table" data-testid="batch-pr-proof-table">
+              <caption id="batch-pr-table-caption">
+                2026-12-31 BSC Mainnet 1→3 Fresh-Payer Equal-Denomination Batch Private Routing (0.50 USDT × 3)
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Leg</th>
+                  <th scope="col">Role / Recipient</th>
+                  <th scope="col" className="align-right">
+                    Amount (USDT)
+                  </th>
+                  <th scope="col" className="align-right">
+                    Block
+                  </th>
+                  <th scope="col">BSC Mainnet Transaction</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Deposit (1→3)</th>
+                  <td data-label="Role / Recipient">
+                    Fresh <span className="mono">nonce=0</span> payer{" "}
+                    <span className="mono">{shortHex(LIVE_BATCH_PRIVATE_ROUTING_PROOF.payer, 8, 4)}</span> →{" "}
+                    <span className="mono">DepositOnChainUtxos</span> (3/3 Poseidon4)
+                  </td>
+                  <td data-label="Amount (USDT)" className="mono align-right">
+                    {LIVE_BATCH_PRIVATE_ROUTING_PROOF.totalGrossDepositUsdt} gross
+                  </td>
+                  <td data-label="Block" className="mono align-right">
+                    {LIVE_BATCH_PRIVATE_ROUTING_PROOF.depositBlock.toLocaleString()}
+                  </td>
+                  <td data-label="BSC Mainnet Transaction" className="mono">
+                    <a
+                      href={`https://bscscan.com/tx/${LIVE_BATCH_PRIVATE_ROUTING_PROOF.depositTxHash}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      data-testid="batch-pr-deposit-link"
+                    >
+                      {shortHex(LIVE_BATCH_PRIVATE_ROUTING_PROOF.depositTxHash, 12, 8)} ↗
+                    </a>
+                  </td>
+                </tr>
+                {LIVE_BATCH_PRIVATE_ROUTING_PROOF.withdrawals.map((w) => (
+                  <tr key={w.txHash} data-testid={`batch-pr-withdraw-row-${w.index}`}>
+                    <th scope="row">Withdrawal #{w.index}</th>
+                    <td data-label="Role / Recipient">
+                      Recipient <span className="mono">{w.recipientShort}</span> (logIndex {w.logIndex}, +
+                      {w.delaySecondsObserved}s)
+                    </td>
+                    <td data-label="Amount (USDT)" className="mono align-right">
+                      {w.netPayoutUsdt} net (+{w.relayerFeeUsdt.slice(0, 8)} fee)
+                    </td>
+                    <td data-label="Block" className="mono align-right">
+                      {w.block.toLocaleString()}
+                    </td>
+                    <td data-label="BSC Mainnet Transaction" className="mono">
+                      <a
+                        href={`https://bscscan.com/tx/${w.txHash}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-testid={`batch-pr-withdraw-link-${w.index}`}
+                      >
+                        {shortHex(w.txHash, 12, 8)} ↗
+                      </a>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="notice notice-warn" style={{ marginBlockStart: "0.75rem", fontSize: "0.82rem" }} data-testid="batch-pr-honest-note">
+            <strong>Honest Privacy Boundary (Equal-Denomination 0.50 USDT × 3 Batch with nonce=0 Payer):</strong> This run used
+            a brand-new <span className="mono">nonce=0</span> payer (<span className="mono">0x5Fa0…4FBe</span>) and 3 equal{" "}
+            <span className="mono">0.50 USDT</span> payouts to eliminate direct payer-to-contractor ERC-20 transfers and per-leg
+            amount differentiation. Candidly, Private Routing (<span className="mono">depositAndWithdraw</span>) settles
+            publicly on BSC: the gross batch deposit (<span className="mono">1.569381… USDT</span>), recipient addresses, equal{" "}
+            <span className="mono">0.50 USDT</span> leg amounts, headcount (3), and timestamps (Hinkal relayers settled{" "}
+            {LIVE_BATCH_PRIVATE_ROUTING_PROOF.observedDelayRangeLabel} after{" "}
+            <span className="mono">{LIVE_BATCH_PRIVATE_ROUTING_PROOF.requestedDelaySeconds}s</span> requested delay) remain
+            observable on-chain. Use Shielded Pool internal transfers (<span className="mono">Shielded → Shielded</span>) when
+            recipients and amounts must stay hidden.
+          </div>
         </div>
 
         <p style={{ margin: "0.85rem 0 0", fontSize: "0.83rem", color: "var(--ink-secondary)" }}>

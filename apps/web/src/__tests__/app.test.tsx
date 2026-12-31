@@ -228,9 +228,10 @@ describe("v6 Executive Overview, Dual-Boundary Pay Console, Offline App & 5-Tab 
     fireEvent.click(screen.getByTestId("perspective-accountant"));
     expect(screen.getByTestId("perspective-badge")).toHaveTextContent(/0 WEI CONSERVATION DELTA/i);
 
-    // 4 Hinkal payment paths strip covering all 6 real mainnet txs
-    expect(screen.getByTestId("hero-live-patterns-badge")).toHaveTextContent(/4 PAYMENT PATHS LIVE · 6 MAINNET TXS/i);
+    // 4 Hinkal payment paths strip covering all 10 real mainnet txs
+    expect(screen.getByTestId("hero-live-patterns-badge")).toHaveTextContent(/4 PAYMENT PATHS LIVE · 10 MAINNET TXS/i);
     const prCard = screen.getByTestId("hinkal-pattern-public-to-public");
+    expect(prCard.innerHTML).toContain("0x53b834964821193b9f96e063734d986c8b270790ad4b0273e6c598f68065a28f");
     expect(prCard.innerHTML).toContain("0x5cdbbe5dd5220e93a822c34b3dae8e0b9f7fb47d751a68ea2f157feab11c609c");
     expect(prCard.innerHTML).toContain("0x21c6f856b9a38a942afda93b581a255896d77fdcdb2ba6c53d0d0502be1fdf4f");
 
@@ -296,7 +297,7 @@ describe("v6 Executive Overview, Dual-Boundary Pay Console, Offline App & 5-Tab 
     expect(screen.getByTestId("visibility-matrix")).toBeInTheDocument();
     expect(screen.getByTestId("mutation-score-badge")).toHaveTextContent("STRYKER 94.86%");
     expect(screen.getByTestId("evidence-count")).toHaveTextContent(String(EVIDENCE_ITEMS.length));
-    expect(screen.getByTestId("backend-test-summary")).toHaveTextContent(/260 passed · 0 failed/);
+    expect(screen.getByTestId("backend-test-summary")).toHaveTextContent(/261 passed · 0 failed/);
 
     // Keyboard tab navigation (ArrowLeft from Evidence returns to Contractor)
     fireEvent.keyDown(screen.getByRole("tab", { name: /Evidence/i }), { key: "ArrowLeft" });
@@ -884,5 +885,35 @@ describe("Contractor Invoice Links, Local ISO 18004 SVG QR, 5 Security Benchmark
       URL.createObjectURL = origCreateUrl;
       URL.revokeObjectURL = origRevokeUrl;
     }
+  });
+
+  it("displays the live 2026-12-31 1->3 fresh-payer equal-denomination batch Private Routing proof with BscScan links and honest privacy note", () => {
+    render(<App />);
+    const card = screen.getByTestId("batch-pr-proof-card");
+    expect(card).toBeInTheDocument();
+    expect(screen.getByTestId("batch-pr-proof-badge")).toHaveTextContent(/1→3 BATCH LIVE · 3\/3 POSEIDON4 · NONCE=0 PAYER/i);
+    expect(card).toHaveTextContent(/559aa239f4219c9a0fe88c6f/);
+    expect(card).toHaveTextContent(/0\.50 USDT × 3/);
+    expect(screen.getByTestId("batch-pr-deposit-link")).toHaveAttribute(
+      "href",
+      "https://bscscan.com/tx/0x53b834964821193b9f96e063734d986c8b270790ad4b0273e6c598f68065a28f",
+    );
+    expect(screen.getByTestId("batch-pr-withdraw-link-1")).toHaveAttribute(
+      "href",
+      "https://bscscan.com/tx/0x27e2637a68b3659a7ce4b0b4d6db8e8ab728b25776840e56e3a3e335af03d428",
+    );
+    expect(screen.getByTestId("batch-pr-withdraw-link-2")).toHaveAttribute(
+      "href",
+      "https://bscscan.com/tx/0x2bcf7b3a3965a6f00a0b4de9d8484b12819727d66f12b15ab30d319d995a5d6d",
+    );
+    expect(screen.getByTestId("batch-pr-withdraw-link-3")).toHaveAttribute(
+      "href",
+      "https://bscscan.com/tx/0xbb2c20ee08774d44a8763975a338574797aa099fecac94fbc661ec2e894e0656",
+    );
+    expect(screen.getByTestId("batch-pr-honest-note")).toHaveTextContent(/nonce=0/i);
+    expect(screen.getByTestId("batch-pr-honest-note")).toHaveTextContent(/0\.50 USDT/i);
+    expect(screen.getByTestId("batch-pr-honest-note")).toHaveTextContent(/Shielded → Shielded/i);
+    expect(fetchCalls).toEqual([]);
+    cleanup();
   });
 });

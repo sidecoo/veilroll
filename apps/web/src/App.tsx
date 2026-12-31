@@ -114,7 +114,7 @@ export function App({ initialTab }: { initialTab?: TabId } = {}) {
               </p>
             </div>
             <div className="partner-status-strip" role="note" aria-label="Mainnet deployment and offline auditor boundary">
-              <span className="partner-status-title">4 PAYMENT PATHS LIVE · 6 BSC MAINNET TXS</span>
+              <span className="partner-status-title">4 PAYMENT PATHS LIVE · 10 BSC MAINNET TXS</span>
               <span className="partner-status-sub">
                 Live <span className="mono">@hinkal/common</span> in <a href="/pay">/pay</a> (lazy-loaded) · Air-gapped{" "}
                 <span className="mono">connect-src &apos;none&apos;</span> audit at{" "}

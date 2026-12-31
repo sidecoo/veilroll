@@ -33,7 +33,11 @@ import {
   type PlannerSettings,
 } from "../lib/planner";
 import { MAINNET_AUDIT_BUNDLE_2026_12_18 } from "../data/mainnetProofBundle";
-import { LIVE_MAINNET_PROOF, LIVE_PRIVATE_ROUTING_PROOF } from "../data/verifiedEvidence";
+import {
+  LIVE_BATCH_PRIVATE_ROUTING_PROOF,
+  LIVE_MAINNET_PROOF,
+  LIVE_PRIVATE_ROUTING_PROOF,
+} from "../data/verifiedEvidence";
 
 const DELAY_WINDOWS: DelayWindowPreset[] = ["15m", "30m", "1h", "24h"];
 const LIVE_PR_DELAY_OPTIONS: { label: string; seconds: number }[] = [
@@ -590,15 +594,27 @@ export function PayrollPlanner({ invoiceFocusTrigger }: { invoiceFocusTrigger?: 
         )}
 
         <div className="notice notice-pass" data-testid="mainnet-proof-completed-banner">
-          <strong>Completed BSC Mainnet Proofs (6 Real Txs · 4 Payment Paths):</strong>{" "}
+          <strong>Completed BSC Mainnet Proofs (10 Real Txs · 4 Payment Paths):</strong>{" "}
           <span className="stamp stamp-pass" style={{ marginInline: "0.35rem" }}>
             {LIVE_MAINNET_PROOF.status}
           </span>{" "}
-          <strong>(1) 2026-12-18 4-Tx Payroll</strong> (local Groth16 <span className="mono">generateProofRemotely: false</span>,{" "}
+          <strong>(1) 2026-12-31 1→3 Batch Private Routing</strong> ({LIVE_BATCH_PRIVATE_ROUTING_PROOF.equalDenominationLabel},
+          fresh <span className="mono">nonce=0</span> payer <span className="mono">0x5Fa0…4FBe</span>,{" "}
+          <a
+            href={`https://bscscan.com/tx/${LIVE_BATCH_PRIVATE_ROUTING_PROOF.depositTxHash}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mono"
+          >
+            0x53b8…a28f ↗
+          </a>{" "}
+          → 3 relayed payouts, 3/3 Poseidon4 matched, 0 wei delta) +{" "}
+          <strong>(2) 2026-12-18 4-Tx Shielded Payroll</strong> (local Groth16{" "}
+          <span className="mono">generateProofRemotely: false</span>,{" "}
           {LIVE_MAINNET_PROOF.rootCheckLeaves.toLocaleString()}-leaf root matched at block{" "}
           {LIVE_MAINNET_PROOF.rootCheckBlock.toLocaleString()}, 0 wei delta) +{" "}
-          <strong>(2) 2026-12-24 2-Tx Private Routing</strong> (<span className="mono">DepositOnChainUtxos</span> + relayer
-          payout, {LIVE_PRIVATE_ROUTING_PROOF.totalNetFeeUsd} net fee, 0 wei delta, separate audit scope).
+          <strong>(3) 2026-12-24 2-Tx PR-01</strong> (<span className="mono">DepositOnChainUtxos</span> + relayer payout,{" "}
+          {LIVE_PRIVATE_ROUTING_PROOF.totalNetFeeUsd} net fee, 0 wei delta, separate audit scope).
         </div>
       </section>
 

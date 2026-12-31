@@ -23,22 +23,25 @@ function originLabelForEvidence(item: (typeof EVIDENCE_ITEMS)[number]): { text: 
 export function EvidenceAuditPage() {
   return (
     <div className="panel-inner">
-      {/* Mainnet Transaction Registry FIRST (6 Team-Executed Mainnet Txs vs 4-Tx Bundle Scope) */}
+      {/* Mainnet Transaction Registry FIRST (10 Team-Executed Mainnet Txs across 3 Separate Audit Scopes) */}
       <section className="ledger-card" aria-labelledby="mainnet-registry-heading">
         <div className="ledger-card-header">
           <div>
             <h2 id="mainnet-registry-heading" className="ledger-card-title">
-              Team-Executed BSC Mainnet Transactions (6 Txs · 4 Payment Paths)
+              Team-Executed BSC Mainnet Transactions (10 Txs · 4 Payment Paths)
             </h2>
             <p className="ledger-card-subtitle">
-              Explicitly separates the <strong>2026-12-18 4-tx Payroll AuditBundleV2</strong> (local Groth16{" "}
+              Explicitly separates three audit scopes: <strong>2026-12-31 4-tx 1→3 Fresh-Payer Equal-Denomination Batch Private Routing</strong>{" "}
+              (<span className="mono">0.50 USDT × 3</span>, fresh <span className="mono">nonce=0</span> payer{" "}
+              <span className="mono">0x5Fa0…4FBe</span>, blocks 142,532,476–142,532,612, 3/3 Poseidon4 matched),{" "}
+              <strong>2026-12-18 4-tx Shielded Payroll AuditBundleV2</strong> (local Groth16{" "}
               <span className="mono">generateProofRemotely: false</span>, full 1,363-leaf root checked at block{" "}
-              {LIVE_MAINNET_PROOF.rootCheckBlock.toLocaleString()}) from the{" "}
-              <strong>2026-12-24 2-tx Private Routing integration proof</strong> (<span className="mono">DepositOnChainUtxos</span>{" "}
-              + relayer-scheduled withdrawal, blocks 141,260,155–141,260,216).
+              {LIVE_MAINNET_PROOF.rootCheckBlock.toLocaleString()}), and{" "}
+              <strong>2026-12-24 2-tx PR-01 integration proof</strong> (<span className="mono">DepositOnChainUtxos</span> +
+              relayer-scheduled withdrawal, blocks 141,260,155–141,260,216).
             </p>
           </div>
-          <span className="stamp stamp-pass">6 REAL BSC MAINNET TXS</span>
+          <span className="stamp stamp-pass">10 REAL BSC MAINNET TXS</span>
         </div>
 
         <div tabIndex={0} role="region" aria-labelledby="mainnet-tx-table-caption" className="table-wrapper">

@@ -453,4 +453,110 @@ describe("Hinkal Private Routing (depositAndWithdraw) parsing & offline audit re
     expect(report.conservation[0]!.difference).toBe(0n);
     expect(report.reportHash).toBe("956a2008c6555133f98fa169b60deab65522e6680eb523aa6c0fb2d86dbfd208");
   });
+
+  it("parses and reconciles the real 2026-12-31 BSC mainnet 1->3 fresh-payer equal-denomination batch Private Routing receipts with PASS, 0 wei delta, and 3/3 Poseidon4 match", async () => {
+    const fixturePath = path.resolve(__dirname, "fixtures/private-routing-batch-2026-12-31.json");
+    const fx = JSON.parse(fs.readFileSync(fixturePath, "utf8"));
+    const freshPayer = "0x5Fa06A15290d32cd803B4229bD742B80bDFd4FBe";
+
+    const depTx = parseHinkalTx(fx.deposit.tx, fx.deposit.receipt, HINKAL_BSC);
+    const wdTxs = (fx.withdrawals as Array<{ tx: unknown; receipt: unknown }>).map((w) =>
+      parseHinkalTx(w.tx as never, w.receipt as never, HINKAL_BSC),
+    );
+
+    expect(depTx.success).toBe(true);
+    expect(depTx.problems).toEqual([]);
+    expect(depTx.blockNumber).toBe(142_532_476);
+    expect(depTx.depositOnChainUtxos?.actionContract).toBe(DEPOSIT_ON_CHAIN_UTXOS_BSC);
+    expect(depTx.depositOnChainUtxos?.originalSender).toBe(freshPayer);
+    expect(depTx.depositOnChainUtxos?.grossAmounts).toEqual([
+      [523_127_059_225_342_025n, 523_127_059_225_342_025n, 523_127_059_225_342_025n],
+    ]);
+    expect(depTx.depositsIn).toHaveLength(1);
+    expect(depTx.depositsIn[0]!.amount).toBe(1_569_381_177_676_026_075n);
+    expect(depTx.newCommitments).toHaveLength(3);
+    expect(wdTxs).toHaveLength(3);
+
+    // Verify all 3 on-chain UTXO NewCommitment payloads against BN254 Poseidon4
+    const liveNotes: AccountNote[] = [];
+    for (let i = 0; i < 3; i++) {
+      const nc = depTx.newCommitments[i]!;
+      const wdTx = wdTxs[i]!;
+      expect(wdTx.success).toBe(true);
+      expect(wdTx.problems).toEqual([]);
+      expect(wdTx.payouts).toHaveLength(1);
+      expect(wdTx.payouts[0]!.amount).toBe(500_000_000_000_000_000n);
+      expect(wdTx.relayerFees).toHaveLength(1);
+      expect(wdTx.relayerFees[0]!.amount).toBe(23_127_059_225_342_025n);
+      expect(wdTx.nullified).toHaveLength(1);
+
+      const { leaf, isPositive } = splitIndex(nc.index);
+      expect(isPositive).toBe(false);
+      const [onChainTuple] = coder.decode(
+        ["tuple(uint256,address,tuple(uint256,uint256,uint256,uint256,uint256),uint256)", "bytes"],
+        nc.encryptedOutput,
+      ) as unknown as [[bigint, string, [bigint, bigint, bigint, bigint, bigint], bigint]];
+      const [utxoAmount, utxoToken, utxoStealth, utxoTs] = onChainTuple;
+      expect(utxoAmount).toBe(523_127_059_225_342_025n);
+      expect(getAddress(utxoToken)).toBe(USDT_BSC);
+      const recomputed = poseidon4([utxoAmount, BigInt(utxoToken), utxoStealth[4], utxoTs]);
+      expect(recomputed).toBe(nc.commitment);
+
+      liveNotes.push({
+        commitment: nc.commitment,
+        nullifier: wdTx.nullified[0]!,
+        amount: utxoAmount,
+        token: USDT_BSC,
+        timeStamp: utxoTs,
+        stealthAddress: "0x" + utxoStealth[4].toString(16).padStart(64, "0"),
+        H0: [utxoStealth[0], utxoStealth[1]],
+        leafIndex: leaf,
+        kind: "onchain",
+        stealthVerified: true,
+        createdTx: depTx.txHash,
+        createdBlock: depTx.blockNumber!,
+        spentTx: wdTx.txHash,
+        spentBlock: wdTx.blockNumber!,
+      });
+    }
+
+    const batchCsv = [
+      "seq,lineId,payee,method,address,token,amount,memo,salt",
+      `1,PRB-01,Batch Contractor 1,private_routing,0x4528B241D927c51BeB9A5aaf570C28C7a5C0A065,${USDT_BSC},0.50,v6-batch-pr-2026-12-31,0x${"31".repeat(32)}`,
+      `2,PRB-02,Batch Contractor 2,private_routing,0x952E9a777a713dB643EdA2Cb0210162A904Ff074,${USDT_BSC},0.50,v6-batch-pr-2026-12-31,0x${"32".repeat(32)}`,
+      `3,PRB-03,Batch Contractor 3,private_routing,0x9441b91eC5AcF40dDb5B42b9518B12e278BbcF76,${USDT_BSC},0.50,v6-batch-pr-2026-12-31,0x${"33".repeat(32)}`,
+    ].join("\n");
+    const batchLines = parseManifestCsv(batchCsv, { [USDT_BSC]: 18 });
+    const relays = [...new Set(wdTxs.map((w) => w.circom!.relay))];
+    const maxBlock = Math.max(...wdTxs.map((w) => w.blockNumber!));
+
+    const report = await reconcile({
+      lines: batchLines,
+      notes: liveNotes,
+      txs: [depTx, ...wdTxs],
+      completeness: { complete: true, problems: [] },
+      payerAddress: freshPayer,
+      hinkal: HINKAL_BSC,
+      relayList: relays,
+      rootCheck: { ok: true, problems: [], blockNumber: maxBlock },
+      preconditions: { signatureOk: true, rootOk: true },
+      coverage: { fromBlock: depTx.blockNumber! - 10, toBlock: maxBlock },
+    });
+
+    expect(report.reasons).toEqual([]);
+    expect(report.warnings).toEqual([]);
+    expect(report.status).toBe("PASS");
+    expect(report.nonPayroll).toEqual([]);
+    expect(report.lines.map((l) => l.verdict)).toEqual(["PASS", "PASS", "PASS"]);
+    expect(report.lines.map((l) => l.txHash)).toEqual([
+      "0x27e2637a68b3659a7ce4b0b4d6db8e8ab728b25776840e56e3a3e335af03d428",
+      "0x2bcf7b3a3965a6f00a0b4de9d8484b12819727d66f12b15ab30d319d995a5d6d",
+      "0xbb2c20ee08774d44a8763975a338574797aa099fecac94fbc661ec2e894e0656",
+    ]);
+    expect(report.conservation[0]!.inflows).toBe(1_569_381_177_676_026_075n);
+    expect(report.conservation[0]!.linePaid).toBe(1_500_000_000_000_000_000n);
+    expect(report.conservation[0]!.fees).toBe(69_381_177_676_026_075n);
+    expect(report.conservation[0]!.difference).toBe(0n);
+    expect(report.reportHash).toBe("30302f07552f345e9ca1cf13514641e572a2b04ab2b6890ac3f9ff8dc4d574eb");
+  });
 });
