@@ -35,10 +35,11 @@ export function EvidenceAuditPage() {
               (<span className="mono">0.50 USDT × 3</span>, fresh <span className="mono">nonce=0</span> payer{" "}
               <span className="mono">0x5Fa0…4FBe</span>, blocks 142,532,476–142,532,612, 3/3 Poseidon4 matched),{" "}
               <strong>2026-12-18 4-tx Shielded Payroll AuditBundleV2</strong> (local Groth16{" "}
-              <span className="mono">generateProofRemotely: false</span>, full 1,363-leaf root checked at block{" "}
+              <span className="mono">generateProofRemotely: false</span>, leaf #1,348 inside the unified{" "}
+              {LIVE_MAINNET_PROOF.rootCheckLeaves.toLocaleString()}-leaf root checked at block{" "}
               {LIVE_MAINNET_PROOF.rootCheckBlock.toLocaleString()}), and{" "}
               <strong>2026-12-24 2-tx PR-01 integration proof</strong> (<span className="mono">DepositOnChainUtxos</span> +
-              relayer-scheduled withdrawal, blocks 141,260,155–141,260,216).
+              relayer-scheduled withdrawal, leaf #1,466 inside the same unified root).
             </p>
           </div>
           <span className="stamp stamp-pass">10 REAL BSC MAINNET TXS</span>

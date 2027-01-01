@@ -26,34 +26,44 @@ export const VISIBILITY_DATA = rawVisibility as VisibilityData;
 export const EVIDENCE_ITEMS = rawEvidence as EvidenceEntry[];
 
 export const REPO_URL = "https://github.com/sidecoo/veilroll";
-export const DEMO_VIDEO_URL = "https://youtu.be/TC88PNAufYM";
+export const DEMO_VIDEO_URL = "https://youtu.be/25lCjJpQidY";
 
-/** Padded 64-hex-digit Poseidon roots verified against on-chain getRootHash() / m_index() across 2 BSC RPCs. */
+/** Unified full-height 64-hex-digit Poseidon root verified against on-chain getRootHash() / m_index() across 2 BSC RPCs, covering Scopes A, B, and C. */
 export const MERKLE_ROOT_PROOF = {
   contract: "0x7cb60446d7635C68EDf1c568cac74A1f98c1Cfa4",
   chain: "BNB Smart Chain Mainnet (chainId 56)",
-  blockNumber: LIVE_ROOT_CHECK_VERIFIED.blockNumber,
-  totalLeaves: LIVE_ROOT_CHECK_VERIFIED.leafCount,
+  blockNumber: 142_755_687,
+  totalLeaves: 1576,
   historicalLeaves: 1337,
   historicalBlockRange: "112,880,948 – 139,968,208",
-  tailLeaves: LIVE_ROOT_CHECK_VERIFIED.leafCount - 1337,
-  computedRoot: LIVE_ROOT_CHECK_VERIFIED.computedRoot,
+  tailLeaves: 1576 - 1337,
+  computedRoot: "0x1eaa737fa81ff0df6aca3acb2a67a6930955299a242a772208b8a05d858c044b",
+  scopeLeafIndices: {
+    scopeA_L001: 1348,
+    scopeB_PR01: 1466,
+    scopeC_BatchLegs: [1556, 1557, 1558] as readonly number[],
+  },
   endpoints: [
     {
-      name: "bloXroute BSC RPC",
-      url: "https://bsc.rpc.blxrbdn.com",
-      onChainRoot: LIVE_ROOT_CHECK_VERIFIED.computedRoot,
-      mIndexLeaves: LIVE_ROOT_CHECK_VERIFIED.leafCount,
+      name: "PublicNode BSC RPC",
+      url: "https://bsc-rpc.publicnode.com",
+      onChainRoot: "0x1eaa737fa81ff0df6aca3acb2a67a6930955299a242a772208b8a05d858c044b",
+      mIndexLeaves: 1576,
       match: true,
     },
     {
       name: "Binance Official Dataseed",
       url: "https://bsc-dataseed.binance.org",
-      onChainRoot: LIVE_ROOT_CHECK_VERIFIED.computedRoot,
-      mIndexLeaves: LIVE_ROOT_CHECK_VERIFIED.leafCount,
+      onChainRoot: "0x1eaa737fa81ff0df6aca3acb2a67a6930955299a242a772208b8a05d858c044b",
+      mIndexLeaves: 1576,
       match: true,
     },
   ],
+  earlier1363Snapshot: {
+    blockNumber: LIVE_ROOT_CHECK_VERIFIED.blockNumber,
+    leaves: LIVE_ROOT_CHECK_VERIFIED.leafCount,
+    root: LIVE_ROOT_CHECK_VERIFIED.computedRoot,
+  },
   earlier1339Snapshot: {
     blockNumber: 140_053_520,
     leaves: 1339,
@@ -74,7 +84,7 @@ export const HINKAL_FOUR_PATTERNS = [
     title: "Shield Deposit (deposit)",
     status: "LIVE_MAINNET" as const,
     statusLabel: "TEAM-EXECUTED MAINNET",
-    auditScope: "2026-12-18 4-Tx Payroll Bundle (1,363-leaf root verified)",
+    auditScope: "2026-12-18 4-Tx Payroll Bundle (1,576-leaf full-height root verified)",
     provingMode: "Local Groth16 (generateProofRemotely: false)",
     txHash: "0x3e32e6f62f07b63559debf98a4fd79684ecdfee12f95bba7a159d9e0ac972787",
     primaryTxLabel: undefined as string | undefined,
@@ -90,7 +100,7 @@ export const HINKAL_FOUR_PATTERNS = [
     title: "Private Stealth Transfer (transfer)",
     status: "LIVE_MAINNET" as const,
     statusLabel: "TEAM-EXECUTED MAINNET",
-    auditScope: "2026-12-18 4-Tx Payroll Bundle (1,363-leaf root verified)",
+    auditScope: "2026-12-18 4-Tx Payroll Bundle (leaf #1,348 in 1,576-leaf root)",
     provingMode: "Local Groth16 (generateProofRemotely: false)",
     txHash: "0xad37a5943957863fbc88f1625c0f44b82c4ab6a7259b33127f014f8e5506ce3d",
     primaryTxLabel: undefined as string | undefined,
@@ -106,7 +116,7 @@ export const HINKAL_FOUR_PATTERNS = [
     title: "Relayed Withdrawal + Refund (withdraw)",
     status: "LIVE_MAINNET" as const,
     statusLabel: "TEAM-EXECUTED MAINNET",
-    auditScope: "2026-12-18 4-Tx Payroll Bundle (1,363-leaf root verified)",
+    auditScope: "2026-12-18 4-Tx Payroll Bundle (1,576-leaf full-height root verified)",
     provingMode: "Local Groth16 (generateProofRemotely: false)",
     txHash: "0x2a6ec93dbdcace5a0779505a1fed59cb3645bc25b54666e07f1173915cd85e88",
     primaryTxLabel: "payout" as string | undefined,
@@ -122,7 +132,7 @@ export const HINKAL_FOUR_PATTERNS = [
     title: "Private Routing (depositAndWithdraw)",
     status: "LIVE_MAINNET" as const,
     statusLabel: "TEAM-EXECUTED MAINNET",
-    auditScope: "2026-12-31 1→3 Batch (4 txs) + 2026-12-24 PR-01 (2 txs)",
+    auditScope: "2026-12-31 1→3 Batch (leaves #1,556–#1,558) + 2026-12-24 PR-01 (leaf #1,466)",
     provingMode: "DepositOnChainUtxos + Hinkal scheduled relayer withdrawal",
     txHash: "0x5cdbbe5dd5220e93a822c34b3dae8e0b9f7fb47d751a68ea2f157feab11c609c",
     primaryTxLabel: "PR-01 dep" as string | undefined,
@@ -132,7 +142,7 @@ export const HINKAL_FOUR_PATTERNS = [
     batchTxLabel: "1→3 batch" as string | undefined,
     contractAddress: "0x5c678009c53b154dE1baE9a0b6daE5eB9cE902B0",
     detail:
-      "Latest 2026-12-31 1→3 equal-denomination batch (0.50 USDT × 3, fresh nonce=0 payer 0x5Fa0…4FBe, 3/3 Poseidon4, blk 142,532,476–612) + 2026-12-24 PR-01 (1.00 USDT, blk 141,260,155–216); 0 wei delta.",
+      "Latest 2026-12-31 1→3 equal-denomination batch (0.50 USDT × 3, fresh nonce=0 payer 0x5Fa0…4FBe, 3/3 Poseidon4, blk 142,532,476–612) + 2026-12-24 PR-01 (1.00 USDT, blk 141,260,155–216); 0 wei delta & unified 1,576-leaf root verified.",
   },
 ] as const;
 
@@ -243,16 +253,16 @@ export const LIVE_MAINNET_PROOF = {
   payerAddress: "0x46110Ab71FB615A2a618fFA78e3CA0A105bc5Fd8",
   hinkalContract: "0x7cb60446d7635C68EDf1c568cac74A1f98c1Cfa4",
   coverageBlocks: "140,090,440 – 140,091,110",
-  rootCheckBlock: LIVE_ROOT_CHECK_VERIFIED.blockNumber,
-  rootCheckLeaves: LIVE_ROOT_CHECK_VERIFIED.leafCount,
-  rootCheckRoot: LIVE_ROOT_CHECK_VERIFIED.computedRoot,
+  rootCheckBlock: MERKLE_ROOT_PROOF.blockNumber,
+  rootCheckLeaves: MERKLE_ROOT_PROOF.totalLeaves,
+  rootCheckRoot: MERKLE_ROOT_PROOF.computedRoot,
   rootCheckedReportHash: "4aed045bc0ee2078fc265342d5a5cb25e7e0915e7af9ce65ec6efba032cf7f1c",
   initialReportHash: "8d9055ad4e40ebbbc4edf0ee6b20081ba8b5d1b592e4d064c77260c34fca08d1",
   hinkalApiCallsDuringAudit: 0,
   txs: [
     {
       step: "Deposit (Shield)",
-      auditScope: "2026-12-18 4-Tx Payroll Bundle (1,363-leaf root checked)",
+      auditScope: "Scope A · 2026-12-18 4-Tx Shielded Payroll (covered by 1,576-leaf root)",
       originBadge: "TEAM-EXECUTED MAINNET" as const,
       detail: "2.00 USDT shielded (local Groth16, generateProofRemotely: false)",
       block: 140_090_452,
@@ -260,7 +270,7 @@ export const LIVE_MAINNET_PROOF = {
     },
     {
       step: "Line 1 (L001 · Private Stealth)",
-      auditScope: "2026-12-18 4-Tx Payroll Bundle (1,363-leaf root checked)",
+      auditScope: "Scope A · 2026-12-18 4-Tx Shielded Payroll (leaf #1,348 in 1,576-leaf root)",
       originBadge: "TEAM-EXECUTED MAINNET" as const,
       detail: "0.80 USDT + 0.022208592119552979 USDT (≈0.022208) relayer fee; Poseidon4 commitment 0x14216f0d…04e8 matched 1/1",
       block: 140_090_577,
@@ -268,7 +278,7 @@ export const LIVE_MAINNET_PROOF = {
     },
     {
       step: "Line 2 (L002 · Public Payout)",
-      auditScope: "2026-12-18 4-Tx Payroll Bundle (1,363-leaf root checked)",
+      auditScope: "Scope A · 2026-12-18 4-Tx Shielded Payroll (covered by 1,576-leaf root)",
       originBadge: "TEAM-EXECUTED MAINNET" as const,
       detail: "0.80 USDT + 0.020208592119552979 USDT (≈0.020208) relayer fee; ERC-20 Transfer logIndex 519",
       block: 140_091_003,
@@ -276,7 +286,7 @@ export const LIVE_MAINNET_PROOF = {
     },
     {
       step: "Runner Auto-Refund",
-      auditScope: "2026-12-18 4-Tx Payroll Bundle (1,363-leaf root checked)",
+      auditScope: "Scope A · 2026-12-18 4-Tx Shielded Payroll (covered by 1,576-leaf root)",
       originBadge: "TEAM-EXECUTED MAINNET" as const,
       detail: "0.30605255 USDT returned to single-period wallet (0.06262578 USDT total fees, 0.03132167 USDT dust)",
       block: 140_091_093,
@@ -284,7 +294,7 @@ export const LIVE_MAINNET_PROOF = {
     },
     {
       step: "Private Routing Deposit (P→P)",
-      auditScope: "2026-12-24 2-Tx Private Routing (separate scope; outside blk 140,237,525 root check)",
+      auditScope: "Scope B · 2026-12-24 2-Tx Private Routing (leaf #1,466 in 1,576-leaf root)",
       originBadge: "TEAM-EXECUTED MAINNET" as const,
       detail: "1.024081603456367545 USDT gross via DepositOnChainUtxos 0x5c67…02B0 (scheduleId 930c0b1a…d091; Poseidon4 0x27c0…ac01 1/1)",
       block: 141_260_155,
@@ -292,7 +302,7 @@ export const LIVE_MAINNET_PROOF = {
     },
     {
       step: "Private Routing Withdraw (P→P)",
-      auditScope: "2026-12-24 2-Tx Private Routing (separate scope; relayer-scheduled withdrawal)",
+      auditScope: "Scope B · 2026-12-24 2-Tx Private Routing (covered by 1,576-leaf root)",
       originBadge: "TEAM-EXECUTED MAINNET" as const,
       detail: "1.00 USDT net payout to team test wallet 0xb892…2939 (logIndex 283, 27s after deposit) + 0.024081603456367545 USDT fee ($0.0452 total net; @veilroll/audit PASS)",
       block: 141_260_216,
@@ -300,7 +310,7 @@ export const LIVE_MAINNET_PROOF = {
     },
     {
       step: "1→3 Batch PR Deposit (Fresh nonce=0)",
-      auditScope: "2026-12-31 1→3 Equal-Denomination Batch Private Routing (separate scope)",
+      auditScope: "Scope C · 2026-12-31 1→3 Batch Private Routing (leaves #1,556–#1,558 in 1,576-leaf root)",
       originBadge: "TEAM-EXECUTED MAINNET" as const,
       detail: "1.569381177676026075 USDT gross (0.50 USDT × 3 + fees) from fresh nonce=0 payer 0x5Fa0…4FBe (scheduleId 559aa239…8c6f; 3/3 Poseidon4 matched)",
       block: 142_532_476,
@@ -308,25 +318,25 @@ export const LIVE_MAINNET_PROOF = {
     },
     {
       step: "1→3 Batch PR Withdraw #1 (0.50 USDT)",
-      auditScope: "2026-12-31 1→3 Equal-Denomination Batch Private Routing (relayed leg 1/3)",
+      auditScope: "Scope C · 2026-12-31 1→3 Batch Private Routing (relayed leg 1/3 · 1,576-leaf root)",
       originBadge: "TEAM-EXECUTED MAINNET" as const,
-      detail: "0.50 USDT net to 0x4528…A065 (logIndex 467, +58s) + 0.023127059225342025 USDT relayer fee (@veilroll/audit PASS, 0 wei delta)",
+      detail: "0.50 USDT net to operator test wallet 0x4528…A065 (logIndex 467, +58s) + 0.023127059225342025 USDT relayer fee (@veilroll/audit PASS, 0 wei delta)",
       block: 142_532_605,
       txHash: "0x27e2637a68b3659a7ce4b0b4d6db8e8ab728b25776840e56e3a3e335af03d428",
     },
     {
       step: "1→3 Batch PR Withdraw #2 (0.50 USDT)",
-      auditScope: "2026-12-31 1→3 Equal-Denomination Batch Private Routing (relayed leg 2/3)",
+      auditScope: "Scope C · 2026-12-31 1→3 Batch Private Routing (relayed leg 2/3 · 1,576-leaf root)",
       originBadge: "TEAM-EXECUTED MAINNET" as const,
-      detail: "0.50 USDT net to 0x952E…f074 (logIndex 195, +58s) + 0.023127059225342025 USDT relayer fee (@veilroll/audit PASS, 0 wei delta)",
+      detail: "0.50 USDT net to operator test wallet 0x952E…f074 (logIndex 195, +58s) + 0.023127059225342025 USDT relayer fee (@veilroll/audit PASS, 0 wei delta)",
       block: 142_532_606,
       txHash: "0x2bcf7b3a3965a6f00a0b4de9d8484b12819727d66f12b15ab30d319d995a5d6d",
     },
     {
       step: "1→3 Batch PR Withdraw #3 (0.50 USDT)",
-      auditScope: "2026-12-31 1→3 Equal-Denomination Batch Private Routing (relayed leg 3/3)",
+      auditScope: "Scope C · 2026-12-31 1→3 Batch Private Routing (relayed leg 3/3 · 1,576-leaf root)",
       originBadge: "TEAM-EXECUTED MAINNET" as const,
-      detail: "0.50 USDT net to 0x9441…cF76 (logIndex 944, +61s) + 0.023127059225342025 USDT relayer fee (@veilroll/audit PASS, 0 wei delta)",
+      detail: "0.50 USDT net to operator test wallet 0x9441…cF76 (logIndex 944, +61s) + 0.023127059225342025 USDT relayer fee (@veilroll/audit PASS, 0 wei delta)",
       block: 142_532_612,
       txHash: "0xbb2c20ee08774d44a8763975a338574797aa099fecac94fbc661ec2e894e0656",
     },
@@ -392,15 +402,15 @@ export const MAINNET_DRY_RUN_PROOF = {
 } as const;
 
 export const CORE_TEST_SUMMARY = {
-  coreTests: 24,
+  coreTests: 25,
   coreFiles: 2,
-  auditTests: 181,
+  auditTests: 182,
   auditFiles: 13,
-  runnerTests: 49,
+  runnerTests: 50,
   runnerFiles: 4,
   mcpTests: 7,
   mcpFiles: 1,
-  backendTotal: 261,
+  backendTotal: 264,
   failed: 0,
-  verifiedDate: "2026-12-31",
+  verifiedDate: "2027-01-01",
 } as const;

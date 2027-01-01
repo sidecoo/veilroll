@@ -37,7 +37,7 @@ function resolveInitialTab(propTab?: TabId): TabId {
 
 export function App({ initialTab }: { initialTab?: TabId } = {}) {
   const [activeTab, setActiveTab] = useState<TabId>(() => resolveInitialTab(initialTab));
-  const [auditorDataset, setAuditorDataset] = useState<AuditorDatasetMode>("mainnet_bundle");
+  const [auditorDataset, setAuditorDataset] = useState<AuditorDatasetMode>("batch_pr_bundle");
   const [auditorCheat, setAuditorCheat] = useState<CheatId>("none");
   const [invoiceFocusTrigger, setInvoiceFocusTrigger] = useState(0);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -90,13 +90,13 @@ export function App({ initialTab }: { initialTab?: TabId } = {}) {
   };
 
   const openTamperLab = () => {
-    setAuditorDataset("mainnet_bundle");
+    setAuditorDataset("batch_pr_bundle");
     setAuditorCheat("missing_payout");
     setActiveTab("auditor");
   };
 
   const openPrivateRoutingInAuditor = () => {
-    setAuditorDataset("private_routing_bundle");
+    setAuditorDataset("batch_pr_bundle");
     setAuditorCheat("none");
     setActiveTab("auditor");
   };

@@ -1,0 +1,45 @@
+# Veilroll
+
+> Private contractor payroll on BNB Smart Chain powered by Hinkal, with deterministic offline bookkeeping and verifiable selective disclosure.
+
+## Live Endpoints
+- Overview & Interactive Auditor: https://veilroll.sidecoo.com/
+- Live Pay Console (@hinkal/common@0.4.2 + MetaMask, lazy-loaded): https://veilroll.sidecoo.com/pay
+- Air-Gapped Offline Auditor (strict CSP connect-src 'none'): https://veilroll.sidecoo.com/offline.html
+- GitHub Repository: https://github.com/sidecoo/veilroll
+- Demo Video: https://youtu.be/25lCjJpQidY
+- License: MIT
+
+## BNB Smart Chain Mainnet Contracts (Chain ID 56, Zero Custom Contracts)
+- Hinkal Shielded Pool: 0x7cb60446d7635C68EDf1c568cac74A1f98c1Cfa4
+- DepositOnChainUtxos (Private Routing): 0x5c678009c53b154dE1baE9a0b6daE5eB9cE902B0
+- BSC-USD (USDT): 0x55d398326f99059fF775485246999027B3197955
+
+## Verified Mainnet Proof Runs (10 Real BSC Mainnet Txs, All 4 Hinkal Paths)
+- Unified Full-Height Merkle Root (block 142,755,687; 1,576 leaves verified across PublicNode & Binance Dataseed):
+  0x1eaa737fa81ff0df6aca3acb2a67a6930955299a242a772208b8a05d858c044b
+- Scope C (2026-12-31, 1->3 Fresh nonce=0 Payer 0x5Fa0...4FBe, 0.50 USDT x 3 Batch Private Routing, reportHash 30302f07...74eb, leaves #1556-#1558):
+  - Deposit: 0x53b834964821193b9f96e063734d986c8b270790ad4b0273e6c598f68065a28f (block 142,532,476; 3/3 BN254 Poseidon4 match)
+  - Withdraw #1: 0x27e2637a68b3659a7ce4b0b4d6db8e8ab728b25776840e56e3a3e335af03d428 (block 142,532,605)
+  - Withdraw #2: 0x2bcf7b3a3965a6f00a0b4de9d8484b12819727d66f12b15ab30d319d995a5d6d (block 142,532,606)
+  - Withdraw #3: 0xbb2c20ee08774d44a8763975a338574797aa099fecac94fbc661ec2e894e0656 (block 142,532,612)
+- Scope A (2026-12-18, 4-Tx Shielded Payroll, local Groth16 generateProofRemotely:false, reportHash 4aed045b...f1c, L001 leaf #1348):
+  - Deposit: 0x3e32e6f62f07b63559debf98a4fd79684ecdfee12f95bba7a159d9e0ac972787 (block 140,090,452)
+  - Shielded->Shielded L001: 0xad37a5943957863fbc88f1625c0f44b82c4ab6a7259b33127f014f8e5506ce3d (block 140,090,577)
+  - Shielded->Public L002: 0x2a6ec93dbdcace5a0779505a1fed59cb3645bc25b54666e07f1173915cd85e88 (block 140,091,003)
+  - Auto-Refund: 0x4c725b731185c169ff57e7711a1051534f13a690a9e913093c08edf0af01ef20 (block 140,091,093)
+- Scope B (2026-12-24, 2-Tx Private Routing PR-01, reportHash 956a2008...d208, leaf #1466):
+  - Deposit: 0x5cdbbe5dd5220e93a822c34b3dae8e0b9f7fb47d751a68ea2f157feab11c609c (block 141,260,155)
+  - Withdraw: 0x21c6f856b9a38a942afda93b581a255896d77fdcdb2ba6c53d0d0502be1fdf4f (block 141,260,216)
+
+## Architecture & Packages
+- packages/core: Zero-Hinkal pure cryptographic core (BN254 Poseidon4, RFC 4180 CSV, EIP-191 v1 & 2^8 padded v2 payslips, 3-tier AuditBundleV2 verifier, 4-layer Sigstore x GCP AMD SEV enclave verifier, Fixed-Denomination Auto-Splitter, Corporate Delegation, Policy Guard, Privacy Firewall).
+- packages/audit: Offline dual-RPC auditor CLI (0 Hinkal API calls, 0 payer private keys, full 1,576-leaf Merkle root parity, 94.86% Stryker mutation baseline).
+- packages/runner: Crash-safe payroll runner & 1->N fresh-payer batch Private Routing CLI with fsync WAL, --resume recovery, and Unix-timestamp txCompletionTime guard (>= 1,700,000,000).
+- packages/mcp: Zero-secret, zero-file-I/O, zero-network offline stdio MCP server exposing 5 verification and policy-guard tools.
+- apps/web: Static multi-entry React 19 + Vite 6 web app with split Cloudflare _headers CSP (/pay allowlist vs /offline.html connect-src 'none').
+
+## Trust Assumptions & Cryptographic Boundary
+- Veilroll recomputes your payroll commitments and balances from openings and receipts, without relying on Groth16 soundness. Hinkal's pool solvency still does.
+- Veilroll does NOT claim post-quantum security (stealth addresses, EIP-191, and Sigstore/GCP TEE attestations rely on classical elliptic-curve and RSA assumptions).
+- Hinkal's enclave key can decrypt sealed notes; Veilroll verifies Hinkal-API-Enclave production images across 4 layers (Fulcio P-384, Rekor v1 P-256, Leaf P-256, and live GCP Confidential Space AMD SEV RS256 JWT with aud binding).

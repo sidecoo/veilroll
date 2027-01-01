@@ -11,6 +11,8 @@ import {
   DEPOSIT_ON_CHAIN_UTXOS_BSC,
   HINKAL_BSC,
   USDT_BSC,
+  assertValidTxCompletionTime,
+  computeTxCompletionTimestamp,
   parseHinkalTx,
   type ManifestLine,
   type RpcReceipt,
@@ -39,6 +41,20 @@ export {
 };
 
 export const BSC_CHAIN_ID = 56;
+/** Hinkal on-chain `m_index()` encodes `2^199 + leafCount` (matching `packages/audit/src/merkle.ts`). */
+export const HINKAL_TREE_OFFSET = 1n << 199n;
+
+/**
+ * Decodes Hinkal's on-chain `m_index()` uint256 (`2^199 + N`) into the real commitment leaf count `N`.
+ */
+export function decodeHinkalLeafCount(rawMIndex: bigint): number {
+  const count = rawMIndex >= HINKAL_TREE_OFFSET ? rawMIndex - HINKAL_TREE_OFFSET : rawMIndex;
+  if (count < 0n || count > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new Error(`Invalid Hinkal m_index leaf count: ${rawMIndex.toString()}`);
+  }
+  return Number(count);
+}
+
 export const BSC_PUBLIC_RPCS = [
   "https://bsc-rpc.publicnode.com",
   "https://bsc-dataseed.binance.org",
@@ -259,7 +275,7 @@ export async function fetchLiveBscHinkalQuote(lines: ManifestLine[]): Promise<Li
     rpcUrl,
     blockNumber,
     hinkalOnChainRoot: "0x" + rootVal.toString(16).padStart(64, "0"),
-    hinkalLeafCount: Number(mIndexVal),
+    hinkalLeafCount: decodeHinkalLeafCount(mIndexVal),
     flatFeeWei: flatFee,
     flatFeeUsdt: formatUnits(flatFee, 18),
     variableRateBps: Number(variableRate),
@@ -541,15 +557,17 @@ export async function executeLiveHinkalPayout(args: {
   const recipients = prLines.map((l) => getAddress(l.address.toLowerCase()));
   const amounts = prLines.map((l) => l.amount);
   const delaySec = args.delaySeconds ?? 300;
+  // Hinkal SDK expects a Unix timestamp in seconds (completion deadline, NOT a relative delay or minimum wait time).
+  const txCompletionTime = assertValidTxCompletionTime(computeTxCompletionTimestamp(delaySec))!;
   const pollTimeoutSeconds = args.overrides?.pollTimeoutSeconds ?? Math.max(300, delaySec + 300);
   const pollIntervalMs = args.overrides?.pollIntervalMs ?? 4_000;
   const sleep = args.overrides?.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
 
   args.onProgress?.({
     stage: "broadcasting",
-    message: `Executing 1→${recipients.length} Hinkal Private Routing via DepositOnChainUtxos (${DEPOSIT_ON_CHAIN_UTXOS_BSC.slice(0, 10)}…) with ${delaySec}s delay...`,
+    message: `Executing 1→${recipients.length} Hinkal Private Routing via DepositOnChainUtxos (${DEPOSIT_ON_CHAIN_UTXOS_BSC.slice(0, 10)}…) with completion deadline ${txCompletionTime} (+${delaySec}s)...`,
   });
-  const res = await hinkal.depositAndWithdraw(BSC_CHAIN_ID, USDT_BSC, amounts, recipients, delaySec);
+  const res = await hinkal.depositAndWithdraw(BSC_CHAIN_ID, USDT_BSC, amounts, recipients, txCompletionTime);
   const depositTxHash = String(res?.depositTxHash ?? "");
   const scheduleId = String(res?.scheduleId ?? "");
   if (!depositTxHash || !scheduleId) {

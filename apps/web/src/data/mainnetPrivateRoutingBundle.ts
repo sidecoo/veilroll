@@ -3,8 +3,8 @@ import type { AuditBundleV2 } from "@veilroll/core/src/index.js";
 /**
  * Real BSC Mainnet (chainId 56) Hinkal Private Routing (depositAndWithdraw) proof bundle (2026-12-24).
  * Built directly from raw BSC RPC receipts (deposit 0x5cdbbe5d...609c at block 141,260,155 and relayed
- * withdrawal 0x21c6f856...df4f at block 141,260,216) and self-attested via Veilroll team key (zero secrets).
- * Explicitly separated from the 2026-12-18 1,363-leaf root-checked period (rootCheckOk: false for this separate slice).
+ * withdrawal 0x21c6f856...df4f at block 141,260,216), reconciled with 0 warnings (reportHash 956a2008...d208),
+ * and covered by the full 1,576-leaf dual-RPC Poseidon Merkle root at block 142,755,687 (leaf #1,466).
  */
 export const MAINNET_PRIVATE_ROUTING_BUNDLE_2026_12_24: AuditBundleV2 = {
   "schema": "veilroll/v2/audit-bundle",
@@ -168,9 +168,7 @@ export const MAINNET_PRIVATE_ROUTING_BUNDLE_2026_12_24: AuditBundleV2 = {
   "cliReport": {
     "status": "PASS",
     "reasons": [],
-    "warnings": [
-      "commitment-tree root was not compared with the on-chain root"
-    ],
+    "warnings": [],
     "lines": [
       {
         "seq": 1,
@@ -217,9 +215,9 @@ export const MAINNET_PRIVATE_ROUTING_BUNDLE_2026_12_24: AuditBundleV2 = {
       "fromBlock": 141260145,
       "toBlock": 141260216
     },
-    "reportHash": "24ab4b358cb0971bd62e8235662b7e3d61b60fd98e3ac267f92f814430c2b7b7"
+    "reportHash": "956a2008c6555133f98fa169b60deab65522e6680eb523aa6c0fb2d86dbfd208"
   },
-  "disclosure": "2026-12-24 live BSC Mainnet Hinkal Private Routing (depositAndWithdraw via DepositOnChainUtxos 0x5c67...02B0, scheduleId 930c0b1a77e6f411751bd091). Separate integration audit scope from the 2026-12-18 1,363-leaf root-checked period (block 140,237,525); executed from the same retired integration test payer 0x4611...5Fd8 with 1.00 USDT recovered after verification ($0.0452 total net fee). Production payroll uses a fresh payer wallet per period.",
+  "disclosure": "2026-12-24 live BSC Mainnet Hinkal Private Routing (depositAndWithdraw via DepositOnChainUtxos 0x5c67...02B0, scheduleId 930c0b1a77e6f411751bd091). Leaf #1,466 verified inside the unified 1,576-leaf dual-RPC Poseidon Merkle root at block 142,755,687 (0x1eaa737f...044b); executed from retired integration test payer 0x4611...5Fd8 with 1.00 USDT recovered after verification ($0.0452 total net fee). Production payroll uses a fresh payer wallet per period.",
   "auditorAttestation": {
     "fields": {
       "chainId": 56,
@@ -227,18 +225,18 @@ export const MAINNET_PRIVATE_ROUTING_BUNDLE_2026_12_24: AuditBundleV2 = {
       "period": "2026-12-24-private-routing-proof",
       "payerAddress": "0x46110Ab71FB615A2a618fFA78e3CA0A105bc5Fd8",
       "auditorAddress": "0xebeF1DEF8Bb898f4Ea9bD071Be3a6431b67Aa1c4",
-      "reportHash": "24ab4b358cb0971bd62e8235662b7e3d61b60fd98e3ac267f92f814430c2b7b7",
-      "bundleSha256": "4597cb193ff98662b9d5c21ad348026a1d4c6e7b1234c230bf411aa4dc6265e5",
+      "reportHash": "956a2008c6555133f98fa169b60deab65522e6680eb523aa6c0fb2d86dbfd208",
+      "bundleSha256": "ccfae8900bbc3ac3bce1b76bc5c3d2ddf7d975466eda1ec1dd8ec4554156e64f",
       "fromBlock": 141260145,
       "toBlock": 141260216,
       "blockHashes": [
         "0xf8a44ef89bc1511436cd68b8376b266dc059a55856dc5d6aee3b2c0f71ec4947",
         "0x7751b9d1307397528bd57c800bcf6a4068cc5e01512316b3b077bfaa7f154aec"
       ],
-      "rootCheckOk": false,
-      "rootCheckBlock": null,
+      "rootCheckOk": true,
+      "rootCheckBlock": 142755687,
       "hinkalApiCalls": 0
     },
-    "signature": "0xeb91007dbe782c34ac575c1b180fcb8f45f594cdfa50347361d32b1be200524b0effeb3ec759ea4ea747b7b6e63fae04bb1ea6f4eb53f567c1a085dbcbd7eb3c1c"
+    "signature": "0xa8e755f96ba9e3f0a78652b7fb8c8f848182f6fb767c7f37a8e773eed323765b661750e791aab0f406f7fa3026027948609b3b62c0c8b739d18e6d1b1b7527181b"
   }
 };

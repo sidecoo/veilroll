@@ -31,6 +31,16 @@ function legacyCopyFallback(text: string): boolean {
   }
 }
 
+function makeInvoiceSalt(): string {
+  const bytes = new Uint8Array(6);
+  if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 export function ContractorInvoiceWidget({ onImportInvoice, autoFocusTrigger }: ContractorInvoiceWidgetProps) {
   const sectionRef = useRef<HTMLElement | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -42,6 +52,7 @@ export function ContractorInvoiceWidget({ onImportInvoice, autoFocusTrigger }: C
   const [amount, setAmount] = useState("0.50");
   const [address, setAddress] = useState(SAMPLE_BSC_ADDR);
   const [memo, setMemo] = useState("2026-12 milestone invoice");
+  const [invoiceSalt, setInvoiceSalt] = useState(() => makeInvoiceSalt());
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [formLiveError, setFormLiveError] = useState("");
 
@@ -83,6 +94,7 @@ export function ContractorInvoiceWidget({ onImportInvoice, autoFocusTrigger }: C
           token: USDT_BSC,
           amount,
           memo,
+          invoiceSalt,
         },
         basePayUrl,
       );
@@ -91,7 +103,7 @@ export function ContractorInvoiceWidget({ onImportInvoice, autoFocusTrigger }: C
     } catch (e) {
       return { ok: false as const, link: null, qr: null, error: (e as Error).message };
     }
-  }, [payee, method, address, amount, memo, basePayUrl]);
+  }, [payee, method, address, amount, memo, invoiceSalt, basePayUrl]);
 
   const payeeInvalid = Boolean(touched.payee) && payee.trim().length === 0;
   const amountInvalid = Boolean(touched.amount) && !/^\d+(\.\d{1,18})?$/.test(amount.trim());
@@ -196,10 +208,10 @@ export function ContractorInvoiceWidget({ onImportInvoice, autoFocusTrigger }: C
             Request Shielded Payment (Contractor Invoice Link &amp; Local SVG QR)
           </h3>
           <p className="ledger-card-subtitle">
-            Contractors generate a tamper-evident <span className="mono">#invoice=</span> URL fragment and{" "}
-            <strong>100% local ISO 18004 SVG QR Code</strong> (zero external QR APIs, zero server logs). When Finance opens
-            the link, <span className="mono">/pay</span> verifies the SHA-256 checksum and auto-imports the line into the
-            payroll table.
+            Contractors generate a <span className="mono">#invoice=</span> URL fragment with a{" "}
+            <strong>SHA-256 integrity/typo checksum</strong> and <strong>100% local ISO 18004 SVG QR Code</strong> (zero
+            external QR APIs, zero server logs). The checksum catches copy-paste typos and URL truncation (it is not an EIP-191
+            identity signature — confirm payout addresses out-of-band before signing).
           </p>
         </div>
         <span className="stamp stamp-pass" data-testid="invoice-local-qr-badge">
@@ -412,7 +424,15 @@ export function ContractorInvoiceWidget({ onImportInvoice, autoFocusTrigger }: C
                 disabled={!built.ok}
                 onClick={handleSimulateTamperedLink}
               >
-                Test Tampered Link (1-Char Flip)
+                Test Corrupted Checksum (1-Char Flip)
+              </button>
+              <button
+                type="button"
+                className="btn btn-subtle"
+                data-testid="invoice-rotate-salt-btn"
+                onClick={() => setInvoiceSalt(makeInvoiceSalt())}
+              >
+                New Invoice Salt ({invoiceSalt.slice(0, 6)})
               </button>
             </div>
             {pasteStatus && (
@@ -428,7 +448,7 @@ export function ContractorInvoiceWidget({ onImportInvoice, autoFocusTrigger }: C
           </div>
         </form>
 
-        {/* Right column: Tamper-proof URL + Local SVG QR Code */}
+        {/* Right column: Integrity-checksummed URL + Local SVG QR Code */}
         <div className="invoice-qr-panel">
           {built.ok && built.link && built.qr ? (
             <>
@@ -460,7 +480,7 @@ export function ContractorInvoiceWidget({ onImportInvoice, autoFocusTrigger }: C
 
               <div className="tri-check-box" style={{ marginBlockStart: "0.75rem" }}>
                 <div className="tri-row">
-                  <span className="tri-label">Tamper-Evident Hash Link (#invoice= · Never Sent to Server)</span>
+                  <span className="tri-label">Integrity/Typo Checksum Hash Link (#invoice= · Never Sent to Server)</span>
                 </div>
                 <code id={urlCodeId} className="hash-pill" data-testid="invoice-generated-url">
                   {built.link.url}
@@ -503,8 +523,8 @@ export function ContractorInvoiceWidget({ onImportInvoice, autoFocusTrigger }: C
             </>
           ) : (
             <div className="notice notice-warn">
-              Fill a valid contractor name, USDT amount, and payout address to generate the tamper-proof link and local SVG QR
-              code.
+              Fill a valid contractor name, USDT amount, and payout address to generate the integrity-checksummed invoice link
+              and local SVG QR code.
             </div>
           )}
         </div>

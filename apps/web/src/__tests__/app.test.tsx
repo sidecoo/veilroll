@@ -8,6 +8,7 @@ import { OfflineApp } from "../OfflineApp";
 import {
   BATCH_PRIVATE_ROUTING_CSV,
   DEFAULT_PAYROLL_CSV,
+  DEFAULT_PR_BATCH_1_TO_3_CSV,
   PRIVATE_ADDR_1,
   applyMainnetBundleCheat,
   computePoseidonMerkleRoot,
@@ -16,12 +17,16 @@ import {
   type CheatId,
 } from "../lib/auditor";
 import {
+  HINKAL_TREE_OFFSET,
   clearSavedPendingSchedule,
+  decodeHinkalLeafCount,
   executeLiveHinkalPayout,
   loadSavedPendingSchedule,
   resumeLivePrivateRoutingCheck,
   validateLiveLinesForMode,
 } from "../lib/hinkalBrowserClient";
+import { OverviewPage } from "../components/OverviewPage";
+import { evaluateFetchedLatestPayroll } from "../lib/liveVerifyPayroll";
 import { fetchAndVerifyLiveEnclaveAttestation } from "../lib/liveEnclaveClient";
 import {
   appendInvoiceToManifestCsv,
@@ -34,12 +39,14 @@ import {
   buildVerifiedAuditProofPackage,
 } from "../lib/offlineAuditExport";
 import {
+  MIN_VALID_TX_COMPLETION_TIME_SEC,
   OFFICIAL_HINKAL_ENCLAVE_SNAPSHOT,
   TOPIC_TRANSFER,
   HINKAL_BSC,
   verifyEnclaveAttestation,
 } from "@veilroll/core/src/index.js";
 import { MAINNET_AUDIT_BUNDLE_2026_12_18 } from "../data/mainnetProofBundle";
+import { MAINNET_BATCH_PRIVATE_ROUTING_BUNDLE_2026_12_31 } from "../data/mainnetBatchPrivateRoutingBundle";
 import { MAINNET_PRIVATE_ROUTING_BUNDLE_2026_12_24 } from "../data/mainnetPrivateRoutingBundle";
 import {
   BN254_FIELD_PRIME,
@@ -92,7 +99,29 @@ describe("Real BSC Mainnet Bundles (12/18 Payroll + 12/24 Private Routing) & Tam
     expect(res.tier3ViewingKeyBoundary.cliWarnings).toEqual([]);
   });
 
-  it("verifies authentic 2026-12-24 Private Routing PR-01 2-tx bundle with DepositOnChainUtxos Poseidon4 1/1 match and separate root scope", () => {
+  it("verifies authentic 2026-12-31 Wave C2 1->3 Batch PR bundle (default Auditor preset) with 3/3 distinct Poseidon4 commitments and full 1,576-leaf root check", () => {
+    const res = verifyAuditBundle(MAINNET_BATCH_PRIVATE_ROUTING_BUNDLE_2026_12_31, "built-in-mainnet-proof");
+    expect(res.tier1BrowserCrypto.ok).toBe(true);
+    expect(res.tier1BrowserCrypto.envelopeOk).toBe(true);
+    expect(res.tier1BrowserCrypto.lines).toHaveLength(3);
+    expect(res.tier1BrowserCrypto.lines.every((l) => l.verifiedInRawReceipt)).toBe(true);
+    const uniqueCommits = new Set(res.tier1BrowserCrypto.lines.map((l) => l.onChainDepositCheck?.receiptCommitment));
+    expect(uniqueCommits.size).toBe(3);
+    expect(res.tier1BrowserCrypto.observedTotals[0]!.unexplainedResidual).toBe(0n);
+    expect(res.tier2ChainAnchors.anchors).toHaveLength(4);
+    expect(res.tier3ViewingKeyBoundary.status).toBe("ATTESTED_BY_CLI_AUDITOR");
+    expect(res.tier3ViewingKeyBoundary.rootCheckOk).toBe(true);
+    expect(res.tier3ViewingKeyBoundary.rootCheckBlock).toBe(142_755_687);
+    expect(res.tier3ViewingKeyBoundary.cliWarnings).toEqual([]);
+
+    // 1-wei tamper on PRB-01 MUST fail Tier 1 immediately
+    const tampered1Wei = applyMainnetBundleCheat(MAINNET_BATCH_PRIVATE_ROUTING_BUNDLE_2026_12_31, "tampered_amount");
+    const tamperedRes = verifyAuditBundle(tampered1Wei, "third-party-imported");
+    expect(tamperedRes.tier1BrowserCrypto.ok).toBe(false);
+    expect(tamperedRes.tier1BrowserCrypto.problems.join(" ")).toMatch(/AMOUNT_MISMATCH|root/);
+  });
+
+  it("verifies authentic 2026-12-24 Private Routing PR-01 2-tx bundle with DepositOnChainUtxos Poseidon4 1/1 match and unified 1,576-leaf root check", () => {
     const res = verifyAuditBundle(MAINNET_PRIVATE_ROUTING_BUNDLE_2026_12_24, "built-in-mainnet-proof");
     expect(res.tier1BrowserCrypto.ok).toBe(true);
     expect(res.tier1BrowserCrypto.lines).toHaveLength(1);
@@ -104,8 +133,9 @@ describe("Real BSC Mainnet Bundles (12/18 Payroll + 12/24 Private Routing) & Tam
     expect(res.tier1BrowserCrypto.observedTotals[0]!.unexplainedResidual).toBe(0n);
     expect(res.tier2ChainAnchors.anchors).toHaveLength(2);
     expect(res.tier3ViewingKeyBoundary.status).toBe("ATTESTED_BY_CLI_AUDITOR");
-    // Must explicitly NOT conflate 12/24 PR-01 with the 12/18 block 140,237,525 1,363-leaf root check
-    expect(res.tier3ViewingKeyBoundary.rootCheckOk).toBe(false);
+    expect(res.tier3ViewingKeyBoundary.rootCheckOk).toBe(true);
+    expect(res.tier3ViewingKeyBoundary.rootCheckBlock).toBe(142_755_687);
+    expect(res.tier3ViewingKeyBoundary.cliWarnings).toEqual([]);
 
     // Stripping PR-01 withdrawal Transfer log must fail Tier 1
     const tampered = applyMainnetBundleCheat(MAINNET_PRIVATE_ROUTING_BUNDLE_2026_12_24, "missing_payout");
@@ -153,17 +183,24 @@ describe("Merkle Root Evidence & Poseidon Tree Alignment", () => {
     expect(computePoseidonMerkleRoot([5n])).toBe(5n);
   });
 
-  it("aligns 1,363-leaf BSC mainnet Merkle root (padded 64 hex) across both public RPC endpoints", () => {
-    expect(MERKLE_ROOT_PROOF.totalLeaves).toBe(1363);
+  it("aligns unified 1,576-leaf BSC mainnet Merkle root (padded 64 hex) across both public RPC endpoints covering Scopes A-C", () => {
+    expect(MERKLE_ROOT_PROOF.totalLeaves).toBe(1576);
+    expect(MERKLE_ROOT_PROOF.blockNumber).toBe(142_755_687);
     expect(MERKLE_ROOT_PROOF.computedRoot).toMatch(/^0x[0-9a-f]{64}$/);
     expect(MERKLE_ROOT_PROOF.computedRoot).toBe(
+      "0x1eaa737fa81ff0df6aca3acb2a67a6930955299a242a772208b8a05d858c044b",
+    );
+    expect(MERKLE_ROOT_PROOF.scopeLeafIndices.scopeA_L001).toBe(1348);
+    expect(MERKLE_ROOT_PROOF.scopeLeafIndices.scopeB_PR01).toBe(1466);
+    expect(MERKLE_ROOT_PROOF.scopeLeafIndices.scopeC_BatchLegs).toEqual([1556, 1557, 1558]);
+    expect(MERKLE_ROOT_PROOF.earlier1363Snapshot.root).toBe(
       "0x0927888b767711fe268bdbbdb0e824477f56f3d4517b53bc101c436f24f82232",
     );
     expect(MERKLE_ROOT_PROOF.earlier1339Snapshot.root).toMatch(/^0x[0-9a-f]{64}$/);
     expect(MERKLE_ROOT_PROOF.endpoints).toHaveLength(2);
     for (const ep of MERKLE_ROOT_PROOF.endpoints) {
       expect(ep.onChainRoot).toBe(MERKLE_ROOT_PROOF.computedRoot);
-      expect(ep.mIndexLeaves).toBe(1363);
+      expect(ep.mIndexLeaves).toBe(1576);
       expect(ep.match).toBe(true);
     }
     expect(MERKLE_ROOT_PROOF.pinnedSnapshot1337.leaves).toBe(1337);
@@ -273,10 +310,14 @@ describe("v6 Executive Overview, Dual-Boundary Pay Console, Offline App & 5-Tab 
     fireEvent.click(screen.getByTestId("slip-preset-v2"));
     expect(screen.getByTestId("slip-verdict")).toHaveTextContent(/EMPLOYER BOUND/i);
 
-    // Tab 02: Pay (/pay) — Live Console + Mixed-Manifest Guard + Executable Split CSV (parentLineId) + Firewall + Guardrails
+    // Tab 02: Pay (/pay) — Clean runnable 1->3 default (no guard block on load!), plus mixed-manifest guard & splitter
     fireEvent.click(screen.getByRole("tab", { name: /Pay/i }));
     expect(screen.getByTestId("live-pay-console")).toBeInTheDocument();
-    // Default 4-line mixed payroll in private_routing mode must surface explicit guard and disable execution
+    // Default /pay template is a clean, immediately runnable 1->3 Private Routing batch with ZERO guard block on load
+    expect(screen.queryByTestId("live-mode-compat-warning")).not.toBeInTheDocument();
+    expect(screen.getByTestId("execute-live-hinkal-btn")).not.toBeDisabled();
+    // Switching to 4-line mixed payroll in private_routing mode surfaces explicit guard and disables execution
+    fireEvent.click(screen.getByTestId("load-mixed-payroll-preset"));
     expect(screen.getByTestId("live-mode-compat-warning")).toHaveTextContent(/PAY-01, PAY-02/);
     expect(screen.getByTestId("execute-live-hinkal-btn")).toBeDisabled();
     expect(screen.getByTestId("mainnet-proof-completed-banner")).toHaveTextContent(/COMPLETED_AND_RECONCILED/i);
@@ -297,28 +338,32 @@ describe("v6 Executive Overview, Dual-Boundary Pay Console, Offline App & 5-Tab 
     expect(screen.getByTestId("visibility-matrix")).toBeInTheDocument();
     expect(screen.getByTestId("mutation-score-badge")).toHaveTextContent("STRYKER 94.86%");
     expect(screen.getByTestId("evidence-count")).toHaveTextContent(String(EVIDENCE_ITEMS.length));
-    expect(screen.getByTestId("backend-test-summary")).toHaveTextContent(/261 passed · 0 failed/);
+    expect(screen.getByTestId("backend-test-summary")).toHaveTextContent(/264 passed · 0 failed/);
 
     // Keyboard tab navigation (ArrowLeft from Evidence returns to Contractor)
     fireEvent.keyDown(screen.getByRole("tab", { name: /Evidence/i }), { key: "ArrowLeft" });
     expect(screen.getByRole("tab", { name: /Contractor/i })).toHaveAttribute("aria-selected", "true");
 
-    // Brand repository & demo links
+    // Brand repository & demo links (v6 video 25lCjJpQidY)
     expect(screen.getByTestId("repo-link")).toHaveAttribute("href", "https://github.com/sidecoo/veilroll");
     expect(screen.getByTestId("repo-link-header")).toHaveAttribute("href", "https://github.com/sidecoo/veilroll");
-    expect(screen.getByTestId("demo-video-link-header")).toHaveAttribute("href", "https://youtu.be/TC88PNAufYM");
+    expect(screen.getByTestId("demo-video-link-header")).toHaveAttribute("href", "https://youtu.be/25lCjJpQidY");
 
     // Zero outbound network requests on initial render & offline workflows
     expect(fetchCalls).toEqual([]);
     cleanup();
   });
 
-  it("renders standalone Air-Gapped /offline.html app strictly without live network controls", () => {
+  it("renders standalone Air-Gapped /offline.html app strictly without live network controls, loading Wave C2 by default with BN254 trust boundary", () => {
     render(<OfflineApp />);
     expect(screen.getByTestId("offline-mode-subtitle")).toHaveTextContent(/This audit page works offline/i);
     expect(screen.getByTestId("offline-csp-badge")).toHaveTextContent(/CONNECT-SRC 'NONE'/i);
     expect(screen.queryByTestId("verify-live-enclave-btn")).not.toBeInTheDocument();
     expect(screen.getByTestId("tier1-status")).toHaveTextContent(/BROWSER CRYPTO VERIFIED/i);
+    expect(screen.getByTestId("mode-batch-pr-bundle")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("bn254-trust-boundary-panel")).toHaveTextContent(
+      /without relying on Groth16 soundness\. Hinkal's pool solvency still does\./i,
+    );
     expect(fetchCalls).toEqual([]);
     cleanup();
   });
@@ -471,7 +516,17 @@ describe("Security, Dual-Boundary CSP, Zero-CDN & Evidence Integrity", () => {
 });
 
 describe("/pay Live Client Guards, Polling/Resume & Dynamic Layer-4 Enclave Rotation", () => {
-  it("blocks silent line skipping on mixed payroll and blocks demo placeholder recipients", async () => {
+  it("decodes real BSC mainnet m_index() (2^199 + N) to exact leaf count 1,576 instead of quintillions", () => {
+    const realMainnetRawMIndex = 803469022129495137770981046170581301261101496891396417652264n;
+    expect(decodeHinkalLeafCount(realMainnetRawMIndex)).toBe(1576);
+    expect(decodeHinkalLeafCount(HINKAL_TREE_OFFSET)).toBe(0);
+    expect(decodeHinkalLeafCount(HINKAL_TREE_OFFSET + 1363n)).toBe(1363);
+  });
+
+  it("blocks silent line skipping on mixed payroll, blocks demo placeholder recipients, and passes clean 1->3 default template", async () => {
+    const runnableLines = parseManifestCsv(DEFAULT_PR_BATCH_1_TO_3_CSV, { [USDT_BSC]: 18 });
+    expect(validateLiveLinesForMode("private_routing", runnableLines).ok).toBe(true);
+
     const defaultLines = parseManifestCsv(DEFAULT_PAYROLL_CSV, { [USDT_BSC]: 18 });
     const mixedCheck = validateLiveLinesForMode("private_routing", defaultLines);
     expect(mixedCheck.ok).toBe(false);
@@ -516,8 +571,9 @@ describe("/pay Live Client Guards, Polling/Resume & Dynamic Layer-4 Enclave Rota
       },
     ];
 
-    // 1. Success path (pending -> completed + ERC-20 Transfer verified)
+    // 1. Success path (pending -> completed + ERC-20 Transfer verified + Unix timestamp txCompletionTime >= 1_700_000_000!)
     let polls = 0;
+    let capturedCompletionTime: number | undefined;
     const okOutcome = await executeLiveHinkalPayout({
       mode: "private_routing",
       lines,
@@ -527,7 +583,10 @@ describe("/pay Live Client Guards, Polling/Resume & Dynamic Layer-4 Enclave Rota
         createHinkal: async () => ({
           deposit: async () => "0x",
           transfer: async () => "0x",
-          depositAndWithdraw: async () => ({ depositTxHash: depHash, scheduleId: "sched-ok" }),
+          depositAndWithdraw: async (_c, _t, _amts, _addrs, txCompletionTime) => {
+            capturedCompletionTime = txCompletionTime;
+            return { depositTxHash: depHash, scheduleId: "sched-ok" };
+          },
           checkSendTransactionStatus: async () => {
             polls++;
             if (polls === 1) return { transactions: [{ status: "pending" }] };
@@ -540,6 +599,8 @@ describe("/pay Live Client Guards, Polling/Resume & Dynamic Layer-4 Enclave Rota
         sleep: async () => {},
       },
     });
+    expect(capturedCompletionTime).toBeDefined();
+    expect(capturedCompletionTime!).toBeGreaterThanOrEqual(MIN_VALID_TX_COMPLETION_TIME_SEC);
     expect(okOutcome.verifiedComplete).toBe(true);
     expect(okOutcome.scheduleStatus).toBe("completed");
     expect(okOutcome.txHashes).toEqual([wdHash]);
@@ -758,8 +819,48 @@ describe("Contractor Invoice Links, Local ISO 18004 SVG QR, 5 Security Benchmark
       // Re-importing the exact same invoice deduplicates cleanly
       const app2 = appendInvoiceToManifestCsv(app1.csv, parsedShielded.invoice);
       expect(app2.alreadyPresent).toBe(true);
+      expect(app2.conflict).toBeUndefined();
       expect(app2.csv).toBe(app1.csv);
     }
+
+    // Two distinct contractors with IDENTICAL amounts (0.50 USDT each) MUST both import cleanly using per-invoice salts
+    const invA = buildContractorInvoiceLink({
+      payee: "Contractor Alpha",
+      method: "private_routing",
+      address: "0x2222222222222222222222222222222222222222",
+      amount: "0.50",
+      memo: "milestone",
+      invoiceSalt: "salt-alpha",
+    });
+    const invB = buildContractorInvoiceLink({
+      payee: "Contractor Beta",
+      method: "private_routing",
+      address: "0x3333333333333333333333333333333333333333",
+      amount: "0.50",
+      memo: "milestone",
+      invoiceSalt: "salt-beta",
+    });
+    const rA = appendInvoiceToManifestCsv(BATCH_PRIVATE_ROUTING_CSV, invA.invoice);
+    const rB = appendInvoiceToManifestCsv(rA.csv, invB.invoice);
+    expect(rA.alreadyPresent).toBe(false);
+    expect(rB.alreadyPresent).toBe(false);
+    expect(rB.conflict).toBeUndefined();
+    expect(parseManifestCsv(rB.csv, { [USDT_BSC]: 18 })).toHaveLength(4);
+
+    // Second invoice for the SAME address with a DIFFERENT amount MUST return explicit conflict (NEVER silent alreadyPresent!)
+    const invA2 = buildContractorInvoiceLink({
+      payee: "Contractor Alpha",
+      method: "private_routing",
+      address: "0x2222222222222222222222222222222222222222",
+      amount: "1.25",
+      memo: "second-milestone",
+      invoiceSalt: "salt-alpha-2",
+    });
+    const rConflict = appendInvoiceToManifestCsv(rB.csv, invA2.invoice);
+    expect(rConflict.alreadyPresent).toBe(false);
+    expect(rConflict.conflict).toBeDefined();
+    expect(rConflict.conflict?.existingLineId).toBe("INV-01");
+    expect(rConflict.conflict?.reason).toMatch(/1\.25 USDT.*NOT silently skipped/i);
   });
 
   it("renders 5 enterprise security benchmarks on Overview and auto-imports verified #invoice= links into /pay payroll table", () => {
@@ -840,9 +941,9 @@ describe("Contractor Invoice Links, Local ISO 18004 SVG QR, 5 Security Benchmark
     expect(pkg.digests.cliReportHash).toBe("4aed045bc0ee2078fc265342d5a5cb25e7e0915e7af9ce65ec6efba032cf7f1c");
     expect(pkg.digests.cliReportHashMatched).toBe(true);
     expect(pkg.digests.proofPackageSha256).toMatch(/^[0-9a-f]{64}$/);
-    expect(pkg.bn254Poseidon4Merkle.fullTreeLeafCount).toBe(1363);
+    expect(pkg.bn254Poseidon4Merkle.fullTreeLeafCount).toBe(1576);
     expect(pkg.bn254Poseidon4Merkle.fullTreePoseidonRoot).toBe(
-      "0x0927888b767711fe268bdbbdb0e824477f56f3d4517b53bc101c436f24f82232",
+      "0x1eaa737fa81ff0df6aca3acb2a67a6930955299a242a772208b8a05d858c044b",
     );
     expect(pkg.bn254Poseidon4Merkle.perLinePoseidon4Checks[0]?.matched).toBe(true);
     expect(pkg.sigstoreEnclaveVerification.ok).toBe(true);
@@ -913,6 +1014,47 @@ describe("Contractor Invoice Links, Local ISO 18004 SVG QR, 5 Security Benchmark
     expect(screen.getByTestId("batch-pr-honest-note")).toHaveTextContent(/nonce=0/i);
     expect(screen.getByTestId("batch-pr-honest-note")).toHaveTextContent(/0\.50 USDT/i);
     expect(screen.getByTestId("batch-pr-honest-note")).toHaveTextContent(/Shielded → Shielded/i);
+    expect(fetchCalls).toEqual([]);
+    cleanup();
+  });
+
+  it("Hero Live Verify checks Wave C2 receipts -> PASS and Tamper 1 wei toggle flips immediately to FAIL", async () => {
+    const mockFetched = {
+      rpcUrl: "https://bsc-rpc.publicnode.com",
+      fetchedAtUtc: "2027-01-01T12:00:00.000Z",
+      rpcRecords: MAINNET_BATCH_PRIVATE_ROUTING_BUNDLE_2026_12_31.rpcRecords,
+    };
+    // Pure helper checks
+    const passSummary = evaluateFetchedLatestPayroll(mockFetched, false);
+    expect(passSummary.ok).toBe(true);
+    expect(passSummary.poseidonMatched).toBe(3);
+    expect(passSummary.linesVerified).toBe(3);
+    expect(passSummary.conservationDeltaWei).toBe("0");
+
+    const failSummary = evaluateFetchedLatestPayroll(mockFetched, true);
+    expect(failSummary.ok).toBe(false);
+    expect(failSummary.problems.join(" ")).toMatch(/AMOUNT_MISMATCH|500000000000000001/);
+
+    // Full UI interaction on OverviewPage Hero
+    render(
+      <OverviewPage
+        onOpenPay={() => {}}
+        onOpenInvoiceRequest={() => {}}
+        onOpenTamperLab={() => {}}
+        onOpenAuditorPr={() => {}}
+        onOpenContractor={() => {}}
+        onFetchLatestReceipts={async () => mockFetched}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("hero-verify-latest-btn"));
+    await waitFor(() => {
+      expect(screen.getByTestId("hero-live-verify-badge")).toHaveTextContent(/PASS · 3\/3 POSEIDON4 \+ 3\/3 ERC-20 LIVE/i);
+    });
+    fireEvent.click(screen.getByTestId("hero-tamper-1wei-toggle"));
+    await waitFor(() => {
+      expect(screen.getByTestId("hero-live-verify-badge")).toHaveTextContent(/FAIL · 1 WEI TAMPER CAUGHT IN-BROWSER/i);
+    });
+    expect(screen.getByTestId("hero-live-verify-result")).toHaveTextContent(/500000000000000001/);
     expect(fetchCalls).toEqual([]);
     cleanup();
   });

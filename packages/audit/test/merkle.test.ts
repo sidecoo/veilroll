@@ -238,3 +238,33 @@ describe("real BSC data: all 1337 NewCommitment events of the Hinkal contract", 
     expect((await checkRootOnChain({ events: evs.slice(0, 1336), rpcUrls: urls, blockNumber: 140039538, rpc })).ok).toBe(false);
   });
 });
+
+describe("real BSC full-height Merkle tree (1,576 leaves covering Scopes A, B, and C)", () => {
+  const full = JSON.parse(
+    readFileSync(path.join(here, "fixtures/hinkal-commitments-all-1576.json"), "utf8"),
+  ) as {
+    blockNumber: number;
+    leafCount: number;
+    computedRoot: string;
+    scopeLeafIndices: Record<string, number>;
+    leaves: string[];
+  };
+
+  it("rebuilds exact 1,576-leaf on-chain Poseidon root covering Scope A (#1348), Scope B (#1466), and Scope C (#1556..1558)", async () => {
+    expect(full.leafCount).toBe(1576);
+    expect(full.leaves).toHaveLength(1576);
+    expect(full.scopeLeafIndices.scopeA_2026_12_18_L001).toBe(1348);
+    expect(full.scopeLeafIndices.scopeB_2026_12_24_PR01).toBe(1466);
+    expect(full.scopeLeafIndices.scopeC_2026_12_31_Batch1).toBe(1556);
+    expect(full.scopeLeafIndices.scopeC_2026_12_31_Batch2).toBe(1557);
+    expect(full.scopeLeafIndices.scopeC_2026_12_31_Batch3).toBe(1558);
+
+    const leavesBig = full.leaves.map((h) => BigInt(h));
+    const root = await computeRoot(leavesBig);
+    expect("0x" + root.toString(16).padStart(64, "0")).toBe(full.computedRoot);
+
+    // Tampering any single leaf breaks root parity immediately
+    const tampered = leavesBig.map((v, i) => (i === 1556 ? v ^ 1n : v));
+    expect(await computeRoot(tampered)).not.toBe(root);
+  });
+});

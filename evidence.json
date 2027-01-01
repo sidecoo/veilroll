@@ -52,8 +52,22 @@
     "kind": "proof",
     "chain": "bsc",
     "ref": "apps/web/src/data/mainnetPrivateRoutingBundle.ts",
-    "what": "Zero-secret AuditBundleV2 embedding raw 2026-12-24 BSC mainnet Private Routing (DepositOnChainUtxos) deposit & relayed withdrawal receipts for interactive 3-tier browser verification (explicitly separated from the 2026-12-18 block 140,237,525 1,363-leaf root check)",
-    "at": "2026-12-30T06:40:00Z"
+    "what": "Zero-secret AuditBundleV2 (bundleSha256 ccfae8900bbc3ac3bce1b76bc5c3d2ddf7d975466eda1ec1dd8ec4554156e64f, reportHash 956a2008c6555133f98fa169b60deab65522e6680eb523aa6c0fb2d86dbfd208) embedding raw 2026-12-24 BSC mainnet Private Routing (DepositOnChainUtxos) deposit & relayed withdrawal receipts with unified 1,576-leaf root check at block 142,755,687",
+    "at": "2027-01-01T12:58:00Z"
+  },
+  {
+    "kind": "proof",
+    "chain": "bsc",
+    "ref": "apps/web/src/data/mainnetBatchPrivateRoutingBundle.ts",
+    "what": "Default built-in zero-secret AuditBundleV2 (bundleSha256 52f5aa0a170e064e298e70ef4b8f0e98db0d7fb65be72d9c495313e7845fc08a, reportHash 30302f07552f345e9ca1cf13514641e572a2b04ab2b6890ac3f9ff8dc4d574eb) embedding raw 2026-12-31 BSC mainnet Wave C2 1->3 fresh-payer batch Private Routing receipts (0x53b83496...65a28f + 3 relayed withdrawals, 3/3 unique BN254 Poseidon4 commitments at leaves #1,556-#1,558, unified 1,576-leaf root check at block 142,755,687, self-attested by Veilroll team key 0xebeF1DEF8Bb898f4Ea9bD071Be3a6431b67Aa1c4)",
+    "at": "2027-01-01T12:58:00Z"
+  },
+  {
+    "kind": "proof",
+    "chain": "bsc",
+    "ref": "packages/audit/test/fixtures/hinkal-commitments-all-1576.json",
+    "what": "Full-height 1,576-leaf BSC mainnet Hinkal Poseidon commitment tree (leaves 0-1,575; 1,337/1,337 identical to RPC archive) matching on-chain getRootHash() 0x1eaa737fa81ff0df6aca3acb2a67a6930955299a242a772208b8a05d858c044b and m_index() - 2^199 = 1,576 on both bsc-rpc.publicnode.com and bsc-dataseed.binance.org at block 142,755,687, covering Scope A (L001 #1,348), Scope B (PR-01 #1,466), and Scope C (Wave C2 #1,556-#1,558)",
+    "at": "2027-01-01T12:56:00Z"
   },
   {
     "kind": "proof",
@@ -94,36 +108,36 @@
     "kind": "test",
     "chain": "bsc",
     "ref": "packages/core/test/core.test.ts",
-    "what": "@veilroll/core Vitest suite: 24/24 tests passing across 2 files (pure-JS SHA-256 & 64-hex padding, BN254 Poseidon4, v1 + v2 2^8 padded payslips, private_routing manifest & DepositOnChainUtxos Poseidon4 verification, 3-tier AuditBundleV2 verifier, 2026-12-30 4-layer Sigstore Fulcio P-384 + Rekor P-256 × Live GCP AMD SEV WebCrypto RS256 verifier, exportSplitManifestCsv + parentLineId closure, legacy-note double-spend invariants, Corporate EIP-191 Delegation, @hinkal/mcp@0.0.8 Policy Guard, Privacy Firewall, and lossless accounting CSV)",
-    "at": "2026-12-30T06:41:00Z"
+    "what": "@veilroll/core Vitest suite: 25/25 tests passing across 2 files (pure-JS SHA-256 & 64-hex padding, strict Unix txCompletionTime deadline guard >= 1_700_000_000, BN254 Poseidon4, v1 + v2 2^8 padded payslips, private_routing manifest & DepositOnChainUtxos Poseidon4 1-to-1 verification, 3-tier AuditBundleV2 verifier, 2026-12-30 4-layer Sigstore Fulcio P-384 + Rekor P-256 × Live GCP AMD SEV WebCrypto RS256 verifier, exportSplitManifestCsv + parentLineId closure, legacy-note double-spend invariants, Corporate EIP-191 Delegation, @hinkal/mcp@0.0.8 Policy Guard, Privacy Firewall, and lossless accounting CSV)",
+    "at": "2027-01-01T13:10:00Z"
   },
   {
     "kind": "test",
     "chain": "bsc",
     "ref": "packages/audit/test/reconcile.test.ts",
-    "what": "@veilroll/audit Vitest suite: 181/181 tests passing across 13 files (reconciliation, closed-loop parentLineId split-leg reconciliation, Hinkal Private Routing depositAndWithdraw / DepositOnChainUtxos live 2026-12-24 1->1 & 2026-12-31 1->3 fresh-payer batch BSC mainnet receipt reconciliation with 100% Poseidon4 match & foreign-funder fail-closed checks, all red-team regressions, zero-Hinkal-call & CLI canary redaction isolation, RFC 4180 CSV + fast-check properties, Merkle root parity, real BSC tx parsing)",
-    "at": "2026-12-31T09:30:00Z"
+    "what": "@veilroll/audit Vitest suite: 182/182 tests passing across 13 files (reconciliation, closed-loop parentLineId split-leg reconciliation, Hinkal Private Routing depositAndWithdraw / DepositOnChainUtxos live 2026-12-24 1->1 & 2026-12-31 1->3 fresh-payer batch BSC mainnet receipt reconciliation with 100% Poseidon4 match & foreign-funder fail-closed checks, all red-team regressions, zero-Hinkal-call & CLI canary redaction isolation, RFC 4180 CSV + fast-check properties, 1,337-leaf & unified 1,576-leaf Merkle root parity covering Scopes A-C, real BSC tx parsing)",
+    "at": "2027-01-01T13:10:00Z"
   },
   {
     "kind": "test",
     "chain": "bsc",
     "ref": "packages/runner/test/runner.test.ts",
-    "what": "@veilroll/runner Vitest suite: 49/49 tests passing across 4 files (exclusive O_CREAT|O_EXCL lockfile, verified-tx crash recovery, strict Private Routing checkScheduledStatus polling + deposit_failed handling + scheduled journal persistence + pure-PR skip of redundant deposit/refund + ERC-20 Transfer verification, run-v6-batch-pr.ts mandatory --recipients / nonce===0 / 1->3 standard equal-denomination --quote & merged-withdrawal evidence dedupe / fsync WAL + --resume verification, dual-armed gate, cumulative totalMax & 6-UTXO caps, fsync schema-validated journal)",
-    "at": "2026-12-31T02:50:00Z"
+    "what": "@veilroll/runner Vitest suite: 50/50 tests passing across 4 files (exclusive O_CREAT|O_EXCL lockfile, verified-tx crash recovery, strict Private Routing Unix txCompletionTime deadline guard rejecting relative delays like 300 + checkScheduledStatus polling + deposit_failed handling + scheduled journal persistence + pure-PR skip of redundant deposit/refund + ERC-20 Transfer verification, run-v6-batch-pr.ts mandatory --recipients / nonce===0 / 1->3 standard equal-denomination --quote & merged-withdrawal evidence dedupe / fsync WAL + --resume verification, dual-armed gate, cumulative totalMax & 6-UTXO caps, fsync schema-validated journal)",
+    "at": "2027-01-01T13:10:00Z"
   },
   {
     "kind": "test",
     "chain": "bsc",
     "ref": "packages/mcp/test/mcp.test.ts",
     "what": "@veilroll/mcp Vitest suite: 7/7 tests passing (5 zero-secret content-only offline MCP tools incl. @hinkal/mcp@0.0.8 Policy Guard Bridge and 2026-12-30 Sigstore/Corporate Delegation verifier, hard key/mnemonic rejection, strict untrusted_text prompt-injection quarantine, esbuild dependency-graph isolation, runtime network-block test)",
-    "at": "2026-12-30T06:41:00Z"
+    "at": "2027-01-01T13:10:00Z"
   },
   {
     "kind": "test",
     "chain": "bsc",
     "ref": "apps/web/src/__tests__/app.test.tsx",
-    "what": "@veilroll/web Vitest suite: 29/29 tests passing (Executive Overview 3-perspective switcher, live 2026-12-31 1->3 fresh-payer equal-denomination batch Private Routing proof table & 5 enterprise payroll security benchmarks, Request Shielded Payment tamper-proof #invoice= link + local ISO 18004 SVG QR + /pay auto-import & manifest table, Live /pay Console with lazy @hinkal/common@0.4.2, mixed-manifest & placeholder guards, polling/timeout/resume + ERC-20 receipt checks, dynamic upstream Layer-4 Enclave rotation verification, dual built-in BSC mainnet bundles 12/18 4-tx + 12/24 PR-01 2-tx with 6 tamper attacks, standalone air-gapped /offline.html app with connect-src none & single-file Verified Audit Proof JSON / HTML export, split CSP _headers check, real L001 v1 & v2 slips, local EIP-191 signing, zero duplicate crypto / zero CDNs)",
-    "at": "2026-12-31T09:30:00Z"
+    "what": "@veilroll/web Vitest suite: 32/32 tests passing (Executive Overview 3-perspective switcher, Hero live BSC mainnet receipt verifier PASS + Tamper 1 wei -> FAIL, live 2026-12-31 1->3 fresh-payer equal-denomination batch Private Routing proof table & 5 enterprise payroll security benchmarks, Request Shielded Payment #invoice= link with SHA-256 integrity/typo checksum + per-invoice salt + local ISO 18004 SVG QR + /pay auto-import & duplicate-address conflict alert, Live /pay Console with clean runnable 1->3 default + 2^199 m_index() leaf decoder + Unix txCompletionTime deadline + mixed-manifest & placeholder guards + polling/timeout/resume + ERC-20 receipt checks, dynamic upstream Layer-4 Enclave rotation verification, Wave C2 1->3 default Auditor preset + 12/18 & 12/24 bundles with 6 tamper attacks + unified 1,576-leaf Merkle root + BN254 Trust Boundary panel, standalone air-gapped /offline.html app with connect-src none & single-file Verified Audit Proof JSON / HTML export, split CSP _headers check, real L001 v1 & v2 slips, local EIP-191 signing, zero duplicate crypto / zero CDNs)",
+    "at": "2027-01-01T13:10:00Z"
   },
   {
     "kind": "audit",
@@ -283,8 +297,8 @@
     "kind": "audit",
     "chain": "bsc",
     "ref": ".github/workflows/ci.yml",
-    "what": "GitHub Actions CI pipeline running typecheck, all 290 tests across 5 packages, static multi-entry web build, and verify-consistency.mjs on Node 22",
-    "at": "2026-12-31T09:30:00Z"
+    "what": "GitHub Actions CI pipeline running typecheck, all 296 tests across 5 packages, static multi-entry web build (incl. /llms.txt), and verify-consistency.mjs on Node 22",
+    "at": "2027-01-01T13:10:00Z"
   },
   {
     "kind": "tx",

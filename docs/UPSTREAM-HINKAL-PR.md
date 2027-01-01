@@ -2,7 +2,8 @@
 
 > **Target Repository:** `https://github.com/Hinkal-Protocol/Hinkal-API-Enclave`  
 > **Submitted Public Pull Request:** [`Hinkal-Protocol/Hinkal-API-Enclave#4`](https://github.com/Hinkal-Protocol/Hinkal-API-Enclave/pull/4) (`OPEN`)  
-> **Tone & Goal:** Constructive open-source contribution that helps Hinkal integrators and institutional auditors verify the live GCP Confidential Space enclave against Sigstore artifacts in one zero-dependency command.
+> **Submitted Upstream Issue:** [`Hinkal-Protocol/Hinkal-API-Enclave#5`](https://github.com/Hinkal-Protocol/Hinkal-API-Enclave/issues/5) (`OPEN` — `Validate txCompletionTime as Unix timestamp (seconds) in /private-send`)  
+> **Tone & Goal:** Constructive open-source contributions that help Hinkal integrators and institutional auditors verify the live GCP Confidential Space enclave against Sigstore artifacts and avoid relative-vs-Unix `txCompletionTime` footguns.
 
 ---
 

@@ -42,7 +42,7 @@
 All packages pass strict TypeScript typechecking, unit/property/regression test suites, single-source consistency verification, and production static build with zero outbound Hinkal requests:
 
 - `npm run typecheck` (root): `@veilroll/core` + `@veilroll/audit` + `@veilroll/runner` + `@veilroll/mcp` (`tsc --noEmit`) — **0 errors**
-- `npm test` (root): `@veilroll/core` (**24 / 24** across 2 files) + `@veilroll/audit` (**181 / 181** across 13 files) + `@veilroll/runner` (**49 / 49** across 4 files) + `@veilroll/mcp` (**7 / 7**) = **261 / 261 passed**
-- `cd apps/web && npm run typecheck && npm test && npm run build`: `@veilroll/web` (**29 / 29** passed), Vite production multi-entry bundle (`/`, `/pay`, `/offline.html`) built cleanly.
-- `npm run verify:consistency` (root): all single-source cross-file, split CSP, zero-duplicate-engine, banned-test-key, and secret-canary checks passed.
-- Combined automated test total: **290 / 290 passed**.
+- `npm test` (root): `@veilroll/core` (**25 / 25** across 2 files) + `@veilroll/audit` (**182 / 182** across 13 files) + `@veilroll/runner` (**50 / 50** across 4 files) + `@veilroll/mcp` (**7 / 7**) = **264 / 264 passed**
+- `cd apps/web && npm run typecheck && npm test && npm run build`: `@veilroll/web` (**32 / 32** passed), Vite production multi-entry bundle (`/`, `/pay`, `/offline.html`, `/llms.txt`) built cleanly.
+- `npm run verify:consistency` (root): all single-source cross-file, split CSP, zero-duplicate-engine, banned-test-key, YouTube ID parity, and secret-canary checks passed.
+- Combined automated test total: **296 / 296 passed**.

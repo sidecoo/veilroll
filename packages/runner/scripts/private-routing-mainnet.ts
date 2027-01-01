@@ -15,6 +15,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { Contract, JsonRpcProvider, Wallet, formatEther, formatUnits, getAddress, isAddress, parseUnits } from "ethers";
 import { DEPOSIT_ON_CHAIN_UTXOS_BSC, HINKAL_BSC, USDT_BSC } from "@veilroll/core/src/txparse.js";
+import { computeTxCompletionTimestamp } from "@veilroll/core/src/util.js";
 
 const req = createRequire(import.meta.url);
 const args = process.argv.slice(2);
@@ -143,7 +144,8 @@ async function main(): Promise<void> {
   };
 
   const hinkal = await prepareEthersHinkal(wallet, { generateProofRemotely: false, useFileCache: false });
-  const res = await hinkal.depositAndWithdraw(56, USDT_BSC, [amountWei], [recipient], delaySec, feeStructure);
+  const txCompletionTime = delaySec !== undefined ? computeTxCompletionTimestamp(delaySec) : undefined;
+  const res = await hinkal.depositAndWithdraw(56, USDT_BSC, [amountWei], [recipient], txCompletionTime, feeStructure);
 
   let withdrawTxHash: string | undefined;
   let scheduleStatus = "pending";

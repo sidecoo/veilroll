@@ -3,6 +3,11 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { DEPOSIT_ON_CHAIN_UTXOS_BSC, HINKAL_BSC, TOPIC_TRANSFER, USDT_BSC } from "@veilroll/core/src/txparse.js";
+import {
+  MIN_VALID_TX_COMPLETION_TIME_SEC,
+  assertValidTxCompletionTime,
+  computeTxCompletionTimestamp,
+} from "@veilroll/core/src/util.js";
 import { parseManifestCsv } from "@veilroll/audit/src/manifest.js";
 import { parseConfig } from "../src/config.js";
 import { LimitError, NeedsHumanError, StepFailedError, plan, runLive } from "../src/runner.js";
@@ -118,10 +123,14 @@ describe("Runner Hinkal Private Routing (depositAndWithdraw)", () => {
     const depositHash = "0x" + "d1".repeat(32);
     const withdrawHash = "0x" + "e1".repeat(32);
 
-    const depositAndWithdraw = vi.fn(async (amounts: bigint[], addrs: string[], delay?: number) => {
+    const fixedNow = new Date("2027-01-01T12:00:00Z");
+    const expectedCompletionTs = Math.floor(fixedNow.getTime() / 1000) + 900;
+    const depositAndWithdraw = vi.fn(async (amounts: bigint[], addrs: string[], txCompletionTime?: number) => {
       expect(amounts).toEqual([1_000_000_000_000_000_000n]);
       expect(addrs).toEqual([RECIPIENT]);
-      expect(delay).toBe(900);
+      // MUST pass a Unix timestamp in seconds (>= 1_700_000_000), NEVER a relative delay like 900!
+      expect(txCompletionTime).toBe(expectedCompletionTs);
+      expect(txCompletionTime!).toBeGreaterThanOrEqual(MIN_VALID_TX_COMPLETION_TIME_SEC);
       return {
         depositTxHash: depositHash,
         scheduleId: "sched-001",
@@ -171,6 +180,7 @@ describe("Runner Hinkal Private Routing (depositAndWithdraw)", () => {
       chain,
       makeAdapter: () => adapter,
       env: { VEILROLL_ARMED: "1" },
+      now: () => fixedNow,
     });
 
     expect(depositAndWithdraw).toHaveBeenCalledTimes(1);
@@ -579,7 +589,10 @@ describe("v6 Fresh-Payer Multi-Recipient Batch Private Routing Script (run-v6-ba
 
       const walPath = path.join(tmpDir, "run1.wal.json");
       let nonce = 0;
-      const depositAndWithdraw = vi.fn(async () => {
+      const fixedNow = new Date("2027-01-01T12:00:00Z");
+      const depositAndWithdraw = vi.fn(async (_amounts: bigint[], _recipients: string[], txCompletionTime: number) => {
+        expect(txCompletionTime).toBe(Math.floor(fixedNow.getTime() / 1000) + 300);
+        expect(txCompletionTime).toBeGreaterThanOrEqual(MIN_VALID_TX_COMPLETION_TIME_SEC);
         nonce = 1;
         return { depositTxHash: depTx.hash, scheduleId: "sched-wal-01" };
       });
@@ -614,6 +627,7 @@ describe("v6 Fresh-Payer Multi-Recipient Batch Private Routing Script (run-v6-ba
           waitForTransaction: async () => {},
           fetchRawTxBundle: async () => ({ tx: depTx, receipt: depRec, blockHeader: fx.deposit.blockHeader }),
           sleep: async () => {},
+          now: () => fixedNow,
           log: () => {},
         }),
       ).rejects.toThrow(/--resume/);
@@ -733,5 +747,16 @@ describe("v6 Fresh-Payer Multi-Recipient Batch Private Routing Script (run-v6-ba
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it("txCompletionTime guard strictly rejects relative delays (< 1_700_000_000) and converts window seconds to Unix timestamps", () => {
+    expect(() => assertValidTxCompletionTime(300)).toThrow(/Unix timestamp in seconds/);
+    expect(() => assertValidTxCompletionTime(900)).toThrow(/completion deadline, not a minimum wait time/);
+    expect(() => assertValidTxCompletionTime(0)).toThrow(/1700000000/);
+    expect(() => assertValidTxCompletionTime(1_699_999_999)).toThrow(/1700000000/);
+    expect(assertValidTxCompletionTime(undefined)).toBeUndefined();
+    const ts = computeTxCompletionTimestamp(300, 1_798_800_000);
+    expect(ts).toBe(1_798_800_300);
+    expect(assertValidTxCompletionTime(ts)).toBe(1_798_800_300);
   });
 });

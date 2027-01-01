@@ -5,6 +5,7 @@ import { chmodSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Signer } from "ethers";
+import { assertValidTxCompletionTime } from "@veilroll/core/src/util.js";
 import type { DryRunAdapter, LiveAdapter, RunnerConfig, UnsignedTx } from "./types.js";
 
 const req = createRequire(import.meta.url);
@@ -112,12 +113,14 @@ export async function createSdkAdapter(signer: Signer, cfg: RunnerConfig): Promi
       },
       async depositAndWithdraw(recipientAmounts, recipientAddresses, txCompletionTime) {
         // Verified @hinkal/common@0.4.2 Hinkal.depositAndWithdraw signature (takes chainId as first arg).
+        // Enforce strict Unix-timestamp guard so relative delays (e.g. 300) can never be silently sent as 1970-01-01.
+        const validatedCompletionTime = assertValidTxCompletionTime(txCompletionTime);
         const res = await hinkal.depositAndWithdraw(
           cfg.chainId,
           cfg.token,
           recipientAmounts,
           recipientAddresses,
-          txCompletionTime,
+          validatedCompletionTime,
         );
         const depositTxHash = String(res?.depositTxHash ?? "");
         const scheduleId = String(res?.scheduleId ?? "");

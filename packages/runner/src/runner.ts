@@ -4,6 +4,7 @@ import {
   compileDenominationSplitAndSchedule,
   type DenominationScheduleResult,
 } from "@veilroll/core/src/scheduler.js";
+import { computeTxCompletionTimestamp } from "@veilroll/core/src/util.js";
 import { buildTree, canonicalPrivateAddress, type ManifestLine } from "@veilroll/audit/src/manifest.js";
 import { parseHinkalTx } from "@veilroll/audit/src/txparse.js";
 import type { JournalLike } from "./journal.js";
@@ -366,7 +367,12 @@ export async function runLive(d: LiveDeps): Promise<LiveReport> {
           if (!adapter.depositAndWithdraw) {
             throw new Error("adapter does not support Hinkal Private Routing (depositAndWithdraw)");
           }
-          const pr = await adapter.depositAndWithdraw([amount], [to], cfg.privateRoutingDelaySeconds);
+          // Hinkal depositAndWithdraw expects a Unix timestamp in seconds (completion deadline, NOT a relative delay or minimum wait time).
+          const txCompletionTime =
+            cfg.privateRoutingDelaySeconds !== undefined
+              ? computeTxCompletionTimestamp(cfg.privateRoutingDelaySeconds, Math.floor(now().getTime() / 1000))
+              : undefined;
+          const pr = await adapter.depositAndWithdraw([amount], [to], txCompletionTime);
           prDepositTxHash = pr.depositTxHash;
           prScheduleId = pr.scheduleId;
 

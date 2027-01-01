@@ -146,3 +146,41 @@ export function parseSafeJson(raw: string, maxBytes = 2 * 1024 * 1024): unknown 
   assertNoPrototypePollution(parsed);
   return parsed;
 }
+
+/** Minimum valid Unix timestamp (seconds, Nov 2023) accepted for Hinkal `depositAndWithdraw` `txCompletionTime`. */
+export const MIN_VALID_TX_COMPLETION_TIME_SEC = 1_700_000_000;
+
+/**
+ * Runtime guard for Hinkal SDK `depositAndWithdraw(..., txCompletionTime)`.
+ *
+ * `@hinkal/common` expects a **Unix timestamp in seconds** representing the completion deadline by which
+ * scheduled withdrawals must complete — NOT a relative delay in seconds (such as `300` or `900`, which
+ * corresponds to Jan 1, 1970) and NOT a guaranteed minimum wait time.
+ */
+export function assertValidTxCompletionTime(txCompletionTime: number | undefined): number | undefined {
+  if (txCompletionTime === undefined) return undefined;
+  if (!Number.isSafeInteger(txCompletionTime) || txCompletionTime < MIN_VALID_TX_COMPLETION_TIME_SEC) {
+    throw new Error(
+      `Invalid txCompletionTime (${String(txCompletionTime)}): Hinkal depositAndWithdraw expects a Unix timestamp in seconds (>= ${MIN_VALID_TX_COMPLETION_TIME_SEC}, e.g. Math.floor(Date.now()/1000) + windowSeconds), NOT a relative delay like 300. Note: txCompletionTime is a completion deadline, not a minimum wait time.`,
+    );
+  }
+  return txCompletionTime;
+}
+
+/**
+ * Converts a relative completion window (`windowSeconds >= 0`) into a validated Unix timestamp in seconds
+ * (`Math.floor(Date.now() / 1000) + windowSeconds`) for Hinkal `depositAndWithdraw`.
+ * Note: `txCompletionTime` is a completion deadline, NOT a guaranteed minimum wait time.
+ */
+export function computeTxCompletionTimestamp(windowSeconds: number, nowSec?: number): number {
+  if (!Number.isSafeInteger(windowSeconds) || windowSeconds < 0 || windowSeconds > 7 * 86_400) {
+    throw new Error(
+      `Invalid completion window (${String(windowSeconds)}s): expected integer seconds between 0 and ${7 * 86_400}`,
+    );
+  }
+  const baseSec = nowSec ?? Math.floor(Date.now() / 1000);
+  if (!Number.isSafeInteger(baseSec) || baseSec < MIN_VALID_TX_COMPLETION_TIME_SEC) {
+    throw new Error(`Invalid base Unix timestamp (${String(baseSec)}) for txCompletionTime calculation`);
+  }
+  return assertValidTxCompletionTime(baseSec + windowSeconds)!;
+}

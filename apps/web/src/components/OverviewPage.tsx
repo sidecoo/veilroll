@@ -1,11 +1,16 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   HINKAL_FOUR_PATTERNS,
   LIVE_BATCH_PRIVATE_ROUTING_PROOF,
   LIVE_MAINNET_PROOF,
   LIVE_PRIVATE_ROUTING_PROOF,
   MAINNET_EXPOSURE_SLICE,
+  MERKLE_ROOT_PROOF,
 } from "../data/verifiedEvidence";
+import type {
+  HeroLiveVerifySummary,
+  LiveFetchedPayrollReceipts,
+} from "../lib/liveVerifyPayroll";
 
 type Perspective = "public" | "contractor" | "accountant";
 
@@ -15,6 +20,8 @@ interface OverviewPageProps {
   onOpenTamperLab: () => void;
   onOpenAuditorPr: () => void;
   onOpenContractor: () => void;
+  /** Optional override for deterministic offline testing of Hero Live Verify. */
+  onFetchLatestReceipts?: () => Promise<LiveFetchedPayrollReceipts>;
 }
 
 const ENTERPRISE_SECURITY_BENCHMARKS = [
@@ -50,7 +57,7 @@ const ENTERPRISE_SECURITY_BENCHMARKS = [
     id: "poseidon-conservation",
     pillar: "05 · Deterministic BN254 Poseidon4 Audit & 0n Conservation Delta",
     veilroll:
-      "Local BN254 Poseidon4 commitment recomputation, 1,363-leaf dual-RPC Merkle root parity, 0n wei conservation delta, July 2026 legacy-note double-spend replay defense, and single-file offline auditor proof export.",
+      "Local BN254 Poseidon4 commitment recomputation, full 1,576-leaf dual-RPC Merkle root parity (covering Scopes A–C), 0n wei conservation delta, July 2026 legacy-note double-spend replay defense, and single-file offline auditor proof export.",
     typical: "Manual block-explorer inspection or balance-only displays without conservation invariants or offline proof bundles.",
   },
 ] as const;
@@ -98,7 +105,8 @@ const PERSPECTIVE_ROWS: Record<
       {
         label: "Public Metadata (Candid Scope)",
         publicBatch: "Every address & exact wei visible",
-        veilroll: "Deposits, relayer fees, & Private Routing/public withdrawals (address, amount, count, timestamp) remain public — our 2026-12-31 1→3 batch uses a fresh nonce=0 payer (0x5Fa0…4FBe) and equal 0.50 USDT × 3 outputs (relayers settled +58s–+61s after 300s requested delay)",
+        veilroll:
+          "Deposits, relayer fees, & Private Routing/public withdrawals (address, amount, count, timestamp) remain public — our 2026-12-31 1→3 batch uses a fresh nonce=0 payer (0x5Fa0…4FBe) and equal 0.50 USDT × 3 outputs (that run mistakenly passed relative 300 instead of a Unix deadline for txCompletionTime, now fixed with a strict Unix guard >= 1,700,000,000; note txCompletionTime is a completion deadline, not a minimum wait time)",
         shielded: false,
       },
     ],
@@ -152,13 +160,13 @@ const PERSPECTIVE_ROWS: Record<
       {
         label: "2026-12-18 4-Tx Payroll Audit",
         publicBatch: "Manual explorer checks",
-        veilroll: "PASS · 0 wei delta · 1,363-leaf root verified at blk 140,237,525",
+        veilroll: "PASS · 0 wei delta · leaf #1,348 verified inside unified 1,576-leaf root at blk 142,755,687",
         shielded: true,
       },
       {
         label: "2026-12-31 1→3 Batch Private Routing",
         publicBatch: "Unverified bridge/relay receipts",
-        veilroll: "PASS · 0 wei delta · 3/3 DepositOnChainUtxos Poseidon4 match (0.50 USDT × 3, fresh nonce=0 payer 0x5Fa0…4FBe, blk 142,532,476–612)",
+        veilroll: "PASS · 0 wei delta · 3/3 DepositOnChainUtxos Poseidon4 match (0.50 USDT × 3, fresh nonce=0 payer 0x5Fa0…4FBe, leaves #1,556–#1,558 in 1,576-leaf root)",
         shielded: true,
       },
       {
@@ -177,10 +185,43 @@ export function OverviewPage({
   onOpenTamperLab,
   onOpenAuditorPr,
   onOpenContractor,
+  onFetchLatestReceipts,
 }: OverviewPageProps) {
   const [perspective, setPerspective] = useState<Perspective>("public");
   const [showCaveats, setShowCaveats] = useState(false);
+  const [liveVerifyBusy, setLiveVerifyBusy] = useState(false);
+  const [liveVerifyError, setLiveVerifyError] = useState<string | null>(null);
+  const [cachedReceipts, setCachedReceipts] = useState<LiveFetchedPayrollReceipts | null>(null);
+  const [tamperOneWei, setTamperOneWei] = useState(false);
+  const [liveVerifySummary, setLiveVerifySummary] = useState<HeroLiveVerifySummary | null>(null);
+  const tamperSwitchId = useId();
   const view = PERSPECTIVE_ROWS[perspective];
+
+  const runLiveHeroVerify = async (nextTamper: boolean) => {
+    setLiveVerifyBusy(true);
+    setLiveVerifyError(null);
+    try {
+      const mod = await import("../lib/liveVerifyPayroll");
+      const fetched =
+        cachedReceipts ?? (onFetchLatestReceipts ? await onFetchLatestReceipts() : await mod.fetchLatestPayrollLiveReceipts());
+      if (!cachedReceipts) setCachedReceipts(fetched);
+      setLiveVerifySummary(mod.evaluateFetchedLatestPayroll(fetched, nextTamper));
+    } catch (e) {
+      setLiveVerifySummary(null);
+      setLiveVerifyError((e as Error).message);
+    } finally {
+      setLiveVerifyBusy(false);
+    }
+  };
+
+  const handleToggleTamperOneWei = (checked: boolean) => {
+    setTamperOneWei(checked);
+    if (cachedReceipts) {
+      void runLiveHeroVerify(checked);
+    } else if (checked) {
+      void runLiveHeroVerify(true);
+    }
+  };
 
   return (
     <div className="panel-inner" data-testid="overview-page">
@@ -197,12 +238,34 @@ export function OverviewPage({
               accountant verifies every cent.
             </p>
             <div className="control-bar hero-cta-row" data-testid="hero-primary-ctas">
-              <button type="button" className="btn btn-active btn-lg" data-testid="cta-run-payroll" onClick={onOpenPay}>
+              <button
+                type="button"
+                className="btn btn-active btn-lg"
+                disabled={liveVerifyBusy}
+                data-testid="hero-verify-latest-btn"
+                onClick={() => void runLiveHeroVerify(tamperOneWei)}
+              >
+                {liveVerifyBusy ? "Verifying Live BSC Receipts..." : "Verify our latest payroll now"}
+              </button>
+              <label className="switch-control" htmlFor={tamperSwitchId}>
+                <input
+                  id={tamperSwitchId}
+                  type="checkbox"
+                  {...({ switch: "" } as Record<string, string>)}
+                  role="switch"
+                  aria-checked={tamperOneWei}
+                  checked={tamperOneWei}
+                  data-testid="hero-tamper-1wei-toggle"
+                  onChange={(e) => handleToggleTamperOneWei(e.target.checked)}
+                />
+                <span>Tamper 1 wei</span>
+              </label>
+              <button type="button" className="btn btn-lg" data-testid="cta-run-payroll" onClick={onOpenPay}>
                 Run a Payroll (/pay) →
               </button>
               <button
                 type="button"
-                className="btn btn-lg"
+                className="btn"
                 data-testid="cta-request-payment"
                 onClick={onOpenInvoiceRequest}
               >
@@ -210,7 +273,7 @@ export function OverviewPage({
               </button>
               <button
                 type="button"
-                className="btn btn-danger-outline btn-lg"
+                className="btn btn-danger-outline"
                 data-testid="cta-fake-books"
                 onClick={onOpenTamperLab}
               >
@@ -220,10 +283,61 @@ export function OverviewPage({
                 Air-Gapped Auditor (/offline.html) ↗
               </a>
             </div>
+
+            {liveVerifyError && (
+              <div className="notice notice-fail" role="alert" data-testid="hero-live-verify-error">
+                <strong>Live BSC RPC Verification Error:</strong> {liveVerifyError}
+              </div>
+            )}
+
+            {liveVerifySummary && (
+              <div
+                className={`hero-live-verify ${liveVerifySummary.ok ? "hero-live-verify-pass" : "hero-live-verify-fail"}`}
+                role={liveVerifySummary.ok ? "status" : "alert"}
+                data-testid="hero-live-verify-result"
+              >
+                <div className="hero-live-verify-header">
+                  <span
+                    className={`stamp ${liveVerifySummary.ok ? "stamp-pass" : "stamp-fail"}`}
+                    data-testid="hero-live-verify-badge"
+                  >
+                    {liveVerifySummary.ok
+                      ? `PASS · ${liveVerifySummary.poseidonMatched}/${liveVerifySummary.poseidonTotal} POSEIDON4 + ${liveVerifySummary.linesVerified}/${liveVerifySummary.linesTotal} ERC-20 LIVE`
+                      : "FAIL · 1 WEI TAMPER CAUGHT IN-BROWSER"}
+                  </span>
+                  <span className="mono" style={{ fontSize: "0.74rem", color: "var(--ink-secondary)" }}>
+                    Live RPC: {liveVerifySummary.rpcUrl} · {liveVerifySummary.txCount} BSC receipts · delta{" "}
+                    <strong>{liveVerifySummary.conservationDeltaWei} wei</strong>
+                  </span>
+                </div>
+                {liveVerifySummary.ok ? (
+                  <p style={{ margin: "0.4rem 0 0", fontSize: "0.82rem", color: "var(--ink-secondary)" }}>
+                    Fetched all 4 Wave C2 BSC Mainnet receipts live (<span className="mono">0x53b8…a28f</span> + 3 relayed
+                    withdrawals), recomputed <strong>3/3 BN254 Poseidon4</strong> commitments in-browser, verified{" "}
+                    <strong>3/3 ERC-20 Transfers</strong> (<span className="mono">0.50 USDT × 3</span>), and confirmed{" "}
+                    <strong>0 wei</strong> conservation delta without relying on Groth16 soundness. Toggle{" "}
+                    <strong>Tamper 1 wei</strong> above to watch verification fail immediately.
+                  </p>
+                ) : (
+                  <div style={{ margin: "0.4rem 0 0", fontSize: "0.8rem", color: "var(--fail)" }}>
+                    <strong>Mutated PRB-01 by +1 wei</strong> (<span className="mono">500000000000000001</span> vs on-chain{" "}
+                    <span className="mono">500000000000000000 wei</span>):
+                    <ul style={{ margin: "0.3rem 0 0", paddingInlineStart: "1.15rem" }}>
+                      {liveVerifySummary.problems.slice(0, 3).map((prob, idx) => (
+                        <li key={idx} className="mono" style={{ fontSize: "0.75rem" }}>
+                          {prob}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
+
             <p className="hero-meta">
-              <strong>10 live BSC mainnet transactions</strong> across <strong>4 Hinkal payment paths</strong> (incl.{" "}
-              <strong>1→3 fresh-payer 0.50 USDT × 3 batch</strong>) · Zero custom contracts · Zero backend servers · No wallet
-              required to explore
+              <strong>10 live BSC mainnet transactions</strong> across <strong>4 Hinkal payment paths</strong> · Unified{" "}
+              <strong>{MERKLE_ROOT_PROOF.totalLeaves.toLocaleString()}-leaf dual-RPC Merkle root</strong> covering Scopes A–C ·
+              Zero custom contracts · Zero backend servers
             </p>
           </div>
 
@@ -351,7 +465,7 @@ export function OverviewPage({
             Verify L001 Payslip →
           </button>
           <button type="button" className="btn btn-subtle" onClick={onOpenAuditorPr} data-testid="open-pr-in-auditor">
-            Inspect 2026-12-24 Private Routing Receipt in Auditor →
+            Open 2026-12-31 1→3 Batch PR in Auditor →
           </button>
           <button
             type="button"
@@ -373,9 +487,10 @@ export function OverviewPage({
             removes the direct payer-to-recipient transfer, but gross deposit totals, per-leg withdrawal amounts, recipient
             addresses, payout counts, and timestamps remain public on BSC — our 2026-12-24 PR-01 integration test paid our team
             test wallet <span className="mono">0xb892…2939</span> 27 seconds after depositing{" "}
-            <span className="mono">1.0240816… USDT</span> (<span className="mono">1.00 USDT</span> + fee), which is why v6
-            production batches enforce <span className="mono">≥300s</span> (recommended <span className="mono">900s+</span>) delay,
-            standard denominations, and a fresh <span className="mono">nonce = 0</span> payer. Full details in{" "}
+            <span className="mono">1.0240816… USDT</span> (<span className="mono">1.00 USDT</span> + fee). Production batches
+            use a fresh <span className="mono">nonce = 0</span> payer, standard denominations, and a validated Unix{" "}
+            <span className="mono">txCompletionTime</span> completion deadline (for guaranteed minimum wait times, schedule
+            Shielded Pool transfers client-side). Full details in{" "}
             <span className="mono">THREAT-MODEL.md</span>.
           </div>
         )}
@@ -390,10 +505,11 @@ export function OverviewPage({
             </h3>
             <p className="ledger-card-subtitle">
               Direct integration with Hinkal&apos;s official BSC mainnet contracts (<span className="mono">0x7cb6…Cfa4</span> &amp;{" "}
-              <span className="mono">DepositOnChainUtxos 0x5c67…02B0</span>). Three separate audit scopes: 2026-12-31 1→3
-              fresh-payer equal-denomination batch Private Routing (4 txs, blocks 142,532,476–142,532,612) + 2026-12-18 4-tx
-              shielded payroll bundle (1,363-leaf root verified at block 140,237,525) + 2026-12-24 2-tx PR-01 proof (blocks
-              141,260,155–141,260,216).
+              <span className="mono">DepositOnChainUtxos 0x5c67…02B0</span>). Unified{" "}
+              <strong>{MERKLE_ROOT_PROOF.totalLeaves.toLocaleString()}-leaf dual-RPC Poseidon Merkle root</strong> at block{" "}
+              {MERKLE_ROOT_PROOF.blockNumber.toLocaleString()} covers all three runs: Scope C 2026-12-31 1→3 fresh-payer batch
+              (leaves #1,556–#1,558), Scope B 2026-12-24 PR-01 (leaf #1,466), and Scope A 2026-12-18 4-tx shielded payroll (L001
+              leaf #1,348).
             </p>
           </div>
           <span className="stamp stamp-pass" data-testid="hero-live-patterns-badge">
@@ -489,9 +605,14 @@ export function OverviewPage({
                 <span className="mono">reportHash: {shortHex(LIVE_BATCH_PRIVATE_ROUTING_PROOF.auditReportHash, 10, 6)}</span>).
               </p>
             </div>
-            <span className="stamp stamp-pass" data-testid="batch-pr-proof-badge">
-              1→3 BATCH LIVE · 3/3 POSEIDON4 · NONCE=0 PAYER
-            </span>
+            <div className="control-bar">
+              <span className="stamp stamp-pass" data-testid="batch-pr-proof-badge">
+                1→3 BATCH LIVE · 3/3 POSEIDON4 · NONCE=0 PAYER
+              </span>
+              <button type="button" className="btn btn-active" data-testid="batch-pr-open-auditor" onClick={onOpenAuditorPr}>
+                Open in Auditor →
+              </button>
+            </div>
           </div>
 
           <div tabIndex={0} role="region" aria-labelledby="batch-pr-table-caption" className="table-wrapper">
@@ -567,16 +688,21 @@ export function OverviewPage({
           </div>
 
           <div className="notice notice-warn" style={{ marginBlockStart: "0.75rem", fontSize: "0.82rem" }} data-testid="batch-pr-honest-note">
-            <strong>Honest Privacy Boundary (Equal-Denomination 0.50 USDT × 3 Batch with nonce=0 Payer):</strong> This run used
-            a brand-new <span className="mono">nonce=0</span> payer (<span className="mono">0x5Fa0…4FBe</span>) and 3 equal{" "}
-            <span className="mono">0.50 USDT</span> payouts to eliminate direct payer-to-contractor ERC-20 transfers and per-leg
-            amount differentiation. Candidly, Private Routing (<span className="mono">depositAndWithdraw</span>) settles
-            publicly on BSC: the gross batch deposit (<span className="mono">1.569381… USDT</span>), recipient addresses, equal{" "}
-            <span className="mono">0.50 USDT</span> leg amounts, headcount (3), and timestamps (Hinkal relayers settled{" "}
-            {LIVE_BATCH_PRIVATE_ROUTING_PROOF.observedDelayRangeLabel} after{" "}
-            <span className="mono">{LIVE_BATCH_PRIVATE_ROUTING_PROOF.requestedDelaySeconds}s</span> requested delay) remain
-            observable on-chain. Use Shielded Pool internal transfers (<span className="mono">Shielded → Shielded</span>) when
-            recipients and amounts must stay hidden.
+            <strong>Honest Privacy &amp; Timing Disclosure (Scope C · 0.50 USDT × 3 Batch with nonce=0 Payer):</strong> This run
+            used a brand-new <span className="mono">nonce=0</span> payer (<span className="mono">0x5Fa0…4FBe</span>) and 3
+            operator-controlled fresh test wallets (<span className="mono">0.50 USDT × 3</span>, principal subsequently swept
+            back after verification) to eliminate direct payer-to-contractor ERC-20 transfers and per-leg amount differentiation.
+            Candidly, Private Routing (<span className="mono">depositAndWithdraw</span>) settles publicly on BSC: the gross batch
+            deposit (<span className="mono">1.569381… USDT</span>), recipient addresses, equal{" "}
+            <span className="mono">0.50 USDT</span> leg amounts, headcount (3), and timestamps remain observable on-chain.{" "}
+            <strong>Correction on timing:</strong> our Dec 31 batch script mistakenly passed relative{" "}
+            <span className="mono">300</span> instead of a Unix timestamp deadline (<span className="mono">now + 300</span>) for{" "}
+            <span className="mono">txCompletionTime</span> (mapping to 1970-01-01, which likely caused the{" "}
+            {LIVE_BATCH_PRIVATE_ROUTING_PROOF.observedDelayRangeLabel} immediate settlement). We have fixed all call sites with a
+            strict runtime guard rejecting values <span className="mono">&lt; 1,700,000,000</span> and note that{" "}
+            <span className="mono">txCompletionTime</span> is a completion deadline, not a minimum wait time — use Shielded Pool
+            internal transfers (<span className="mono">Shielded → Shielded</span>) with client-side scheduling when recipients,
+            amounts, or minimum delays must be enforced.
           </div>
         </div>
 

@@ -6,7 +6,12 @@ import {
   type DelayWindowPreset,
 } from "@veilroll/core/src/index.js";
 import { ContractorInvoiceWidget } from "./ContractorInvoiceWidget";
-import { BATCH_PRIVATE_ROUTING_CSV, DEFAULT_PAYROLL_CSV, NON_ROUND_PAYROLL_CSV } from "../lib/auditor";
+import {
+  BATCH_PRIVATE_ROUTING_CSV,
+  DEFAULT_PAYROLL_CSV,
+  DEFAULT_PR_BATCH_1_TO_3_CSV,
+  NON_ROUND_PAYROLL_CSV,
+} from "../lib/auditor";
 import {
   appendInvoiceToManifestCsv,
   parseContractorInvoiceLink,
@@ -57,7 +62,7 @@ const CRASH_SCENARIOS: { id: CrashScenario; label: string }[] = [
 ];
 
 export function PayrollPlanner({ invoiceFocusTrigger }: { invoiceFocusTrigger?: number } = {}) {
-  const [csvText, setCsvText] = useState(DEFAULT_PAYROLL_CSV);
+  const [csvText, setCsvText] = useState(DEFAULT_PR_BATCH_1_TO_3_CSV);
   const [settings, setSettings] = useState<PlannerSettings>(DEFAULT_PLANNER_SETTINGS);
   const [crash, setCrash] = useState<CrashScenario>("clean");
   const [touched, setTouched] = useState<Record<string, boolean>>({});
@@ -90,11 +95,18 @@ export function PayrollPlanner({ invoiceFocusTrigger }: { invoiceFocusTrigger?: 
       setSplitCompiledNote(null);
       setCsvText((prev) => {
         const res = appendInvoiceToManifestCsv(prev, invoice);
+        if (res.conflict) {
+          setInvoiceImportBanner({
+            ok: false,
+            message: res.conflict.reason,
+          });
+          return res.csv;
+        }
         setInvoiceImportBanner({
           ok: true,
           message: res.alreadyPresent
             ? `Invoice ${invoice.checksum} (${invoice.payee}, ${invoice.amount} USDT) is already present as line ${res.lineId} in the /pay payroll manifest.`
-            : `Auto-imported verified contractor invoice ${res.lineId}: ${invoice.payee} · ${invoice.amount} USDT (${invoice.method}, checksum ${invoice.checksum}) via ${source === "url_fragment" ? "#invoice= URL fragment" : source === "pasted_link" ? "verified invoice link" : "local invoice builder"}.`,
+            : `Auto-imported contractor invoice ${res.lineId}: ${invoice.payee} · ${invoice.amount} USDT (${invoice.method}, checksum ${invoice.checksum}) via ${source === "url_fragment" ? "#invoice= URL fragment" : source === "pasted_link" ? "verified invoice link" : "local invoice builder"}.`,
         });
         return res.csv;
       });
@@ -293,6 +305,33 @@ export function PayrollPlanner({ invoiceFocusTrigger }: { invoiceFocusTrigger?: 
           <button
             type="button"
             className="btn btn-active"
+            data-testid="load-runnable-pr-1to3-preset"
+            onClick={() => {
+              setDemoSelfAuditActive(false);
+              setSplitCompiledNote(null);
+              setCsvText(DEFAULT_PR_BATCH_1_TO_3_CSV);
+              setLiveMode("private_routing");
+              setSettings(DEFAULT_PLANNER_SETTINGS);
+            }}
+          >
+            Load 1→3 Equal-Denom Batch (0.50 × 3 USDT · Runnable)
+          </button>
+          <button
+            type="button"
+            className="btn"
+            data-testid="load-mixed-payroll-preset"
+            onClick={() => {
+              setDemoSelfAuditActive(false);
+              setSplitCompiledNote(null);
+              setCsvText(DEFAULT_PAYROLL_CSV);
+              setSettings(DEFAULT_PLANNER_SETTINGS);
+            }}
+          >
+            Load 4-Line Mixed Payroll (Private + Public)
+          </button>
+          <button
+            type="button"
+            className="btn btn-subtle"
             data-testid="load-batch-pr-preset"
             onClick={() => {
               setDemoSelfAuditActive(false);
@@ -309,19 +348,7 @@ export function PayrollPlanner({ invoiceFocusTrigger }: { invoiceFocusTrigger?: 
               }));
             }}
           >
-            Load 1→2 Private Routing Sample (0.50 + 0.50 USDT · Placeholder Recipients)
-          </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              setDemoSelfAuditActive(false);
-              setSplitCompiledNote(null);
-              setCsvText(DEFAULT_PAYROLL_CSV);
-              setSettings(DEFAULT_PLANNER_SETTINGS);
-            }}
-          >
-            Load 4-Line Mixed Payroll
+            Load Placeholder Sample (Guard Demo)
           </button>
           <label className="btn btn-subtle" style={{ cursor: "pointer" }}>
             Import CSV File
@@ -427,7 +454,10 @@ export function PayrollPlanner({ invoiceFocusTrigger }: { invoiceFocusTrigger?: 
             </select>
           </div>
           <div className="field">
-            <label htmlFor="live-pr-delay">Private Routing Relayer Delay</label>
+            <label htmlFor="live-pr-delay">Private Routing Completion Deadline Window (txCompletionTime)</label>
+            <span className="field-hint">
+              Sent as Unix timestamp (now + window); completion deadline only, not a minimum wait time
+            </span>
             <select
               id="live-pr-delay"
               value={liveDelaySec}
@@ -435,7 +465,7 @@ export function PayrollPlanner({ invoiceFocusTrigger }: { invoiceFocusTrigger?: 
             >
               {LIVE_PR_DELAY_OPTIONS.map((o) => (
                 <option key={o.seconds} value={o.seconds}>
-                  {o.label} ({o.seconds}s)
+                  {o.label} (+{o.seconds}s Unix deadline)
                 </option>
               ))}
             </select>
@@ -618,7 +648,7 @@ export function PayrollPlanner({ invoiceFocusTrigger }: { invoiceFocusTrigger?: 
         </div>
       </section>
 
-      {/* Contractor Request Shielded Payment: Tamper-Proof #invoice= Link & Local SVG QR */}
+      {/* Contractor Request Shielded Payment: Integrity-Checksummed #invoice= Link & Local SVG QR */}
       <ContractorInvoiceWidget onImportInvoice={handleImportInvoice} autoFocusTrigger={invoiceFocusTrigger} />
 
       {/* Zero-Network In-Browser EIP-191 Payroll Manifest Signer */}

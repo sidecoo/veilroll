@@ -121,7 +121,7 @@ if (fs.existsSync(distAssetsDir)) {
   const badOfflineRefs = [];
   for (const chunk of offlineChunks) {
     const raw = fs.readFileSync(path.join(distAssetsDir, chunk), "utf8");
-    if (/vendor-hinkal-live|hinkalBrowserClient|liveEnclaveClient/i.test(raw)) {
+    if (/vendor-hinkal-live|hinkalBrowserClient|liveEnclaveClient|liveVerifyPayroll/i.test(raw)) {
       badOfflineRefs.push(chunk);
     }
   }
@@ -130,13 +130,27 @@ if (fs.existsSync(distAssetsDir)) {
   } else if (badOfflineRefs.length > 0) {
     fail("dist offline chunk air-gap isolation", `Offline bundle references live SDK/network chunks: ${badOfflineRefs.join(", ")}`);
   } else {
-    pass("dist offline chunk strictly isolated (zero vendor-hinkal-live / hinkalBrowserClient / liveEnclaveClient refs)");
+    pass("dist offline chunk strictly isolated (zero vendor-hinkal-live / hinkalBrowserClient / liveEnclaveClient / liveVerifyPayroll refs)");
   }
 }
 
-// 3. Hygiene & private-path scan (both backslash AND forward-slash private paths + legacy repo link guard)
+// 2b. Verify dist/llms.txt exists and is plain text (NOT SPA HTML)
+const distLlmsPath = path.join(ROOT, "apps", "web", "dist", "llms.txt");
+if (!fs.existsSync(distLlmsPath)) {
+  fail("dist/llms.txt exists", `Missing ${distLlmsPath}`);
+} else {
+  const llmsTxt = fs.readFileSync(distLlmsPath, "utf8");
+  if (/<!doctype\s+html|<html\b/i.test(llmsTxt) || !llmsTxt.includes("# Veilroll")) {
+    fail("dist/llms.txt plain text", "dist/llms.txt appears to be HTML or missing # Veilroll heading");
+  } else {
+    pass("dist/llms.txt exists as clean plain text (zero HTML SPA fallback)");
+  }
+}
+
+// 3. Hygiene & private-path scan (both backslash AND forward-slash private paths + legacy repo/video link guard)
 const forbiddenPatterns = [
   { name: "Legacy boowenchen/veilroll link", re: /boowenchen\/veilroll/i },
+  { name: "Stale v4 demo video ID TC88PNAufYM", re: /TC88PNAufYM/ },
   { name: "Private Windows drive path", re: /[A-Z]:[\\/](AI|Users)[\\/]/ },
   { name: "Local secrets key path", re: /secrets\/(period|contractor)-2026-12-18/i },
 ];
@@ -280,21 +294,48 @@ if ([evCore, evAudit, evRunner, evMcp, evWeb].some((n) => n === null)) {
   }
 }
 
-// Verify 1,363-leaf root & reportHash alignment across evidence.json, README, THREAT-MODEL, mainnetProofBundle
-const rootHash = "0x0927888b767711fe268bdbbdb0e824477f56f3d4517b53bc101c436f24f82232";
-const reportHash = "4aed045bc0ee2078fc265342d5a5cb25e7e0915e7af9ce65ec6efba032cf7f1c";
-const rootAlignErrors = [];
-if (!JSON.stringify(evidence).includes(rootHash)) rootAlignErrors.push("evidence.json missing 1,363-leaf root");
-if (!JSON.stringify(evidence).includes(reportHash)) rootAlignErrors.push("evidence.json missing reportHash");
-if (!readmeText.includes(rootHash)) rootAlignErrors.push("README.md missing 1,363-leaf root");
-if (!readmeText.includes("4aed045b")) rootAlignErrors.push("README.md missing reportHash prefix");
-if (!threatText.includes("4aed045b")) rootAlignErrors.push("THREAT-MODEL.md missing reportHash prefix");
-if (!mainnetBundleText.includes(rootHash)) rootAlignErrors.push("mainnetProofBundle.ts missing 1,363-leaf root");
-if (!mainnetBundleText.includes(reportHash)) rootAlignErrors.push("mainnetProofBundle.ts missing reportHash");
-if (rootAlignErrors.length > 0) {
-  fail("1,363-leaf root & reportHash cross-file alignment", rootAlignErrors.join("; "));
+// Verify YouTube demo video ID alignment across README.md, verifiedEvidence.ts, and llms.txt
+const expectedVideoId = "25lCjJpQidY";
+const readmeVid = readmeText.match(/https:\/\/youtu\.be\/([A-Za-z0-9_-]+)/)?.[1] ?? null;
+const webVid = verifiedEvText.match(/DEMO_VIDEO_URL\s*=\s*"https:\/\/youtu\.be\/([A-Za-z0-9_-]+)"/)?.[1] ?? null;
+const llmsSrcText = fs.existsSync(path.join(ROOT, "apps", "web", "public", "llms.txt"))
+  ? fs.readFileSync(path.join(ROOT, "apps", "web", "public", "llms.txt"), "utf8")
+  : "";
+const llmsVid = llmsSrcText.match(/https:\/\/youtu\.be\/([A-Za-z0-9_-]+)/)?.[1] ?? null;
+if (readmeVid !== expectedVideoId || webVid !== expectedVideoId || llmsVid !== expectedVideoId) {
+  fail(
+    "YouTube demo video ID alignment",
+    `Expected ${expectedVideoId} everywhere; got README=${readmeVid}, verifiedEvidence=${webVid}, llms.txt=${llmsVid}`,
+  );
 } else {
-  pass("1,363-leaf root & zero-warning reportHash aligned across evidence.json, README, THREAT-MODEL, mainnetProofBundle");
+  pass(`YouTube demo video ID aligned (${expectedVideoId} across README.md, verifiedEvidence.ts, and llms.txt)`);
+}
+
+// Verify unified 1,576-leaf full-height root & reportHashes alignment across evidence.json, README, THREAT-MODEL, verifiedEvidence, mainnetProofBundle
+const fullHeightRootHash = "0x1eaa737fa81ff0df6aca3acb2a67a6930955299a242a772208b8a05d858c044b";
+const legacyRootHash = "0x0927888b767711fe268bdbbdb0e824477f56f3d4517b53bc101c436f24f82232";
+const reportHash = "4aed045bc0ee2078fc265342d5a5cb25e7e0915e7af9ce65ec6efba032cf7f1c";
+const waveC2ReportHash = "30302f07552f345e9ca1cf13514641e572a2b04ab2b6890ac3f9ff8dc4d574eb";
+const rootAlignErrors = [];
+if (!JSON.stringify(evidence).includes(fullHeightRootHash)) rootAlignErrors.push("evidence.json missing 1,576-leaf root");
+if (!JSON.stringify(evidence).includes(legacyRootHash)) rootAlignErrors.push("evidence.json missing historical 1,363-leaf root");
+if (!JSON.stringify(evidence).includes(reportHash)) rootAlignErrors.push("evidence.json missing Scope A reportHash");
+if (!readmeText.includes(fullHeightRootHash)) rootAlignErrors.push("README.md missing 1,576-leaf root");
+if (!readmeText.includes("4aed045b")) rootAlignErrors.push("README.md missing Scope A reportHash prefix");
+if (!readmeText.includes("30302f07")) rootAlignErrors.push("README.md missing Wave C2 reportHash prefix");
+if (!threatText.includes(fullHeightRootHash)) rootAlignErrors.push("THREAT-MODEL.md missing 1,576-leaf root");
+if (!threatText.includes("4aed045b")) rootAlignErrors.push("THREAT-MODEL.md missing Scope A reportHash prefix");
+if (!verifiedEvText.includes(fullHeightRootHash)) rootAlignErrors.push("verifiedEvidence.ts missing 1,576-leaf root");
+if (!mainnetBundleText.includes(legacyRootHash)) rootAlignErrors.push("mainnetProofBundle.ts missing historical 1,363-leaf root");
+if (!mainnetBundleText.includes(reportHash)) rootAlignErrors.push("mainnetProofBundle.ts missing reportHash");
+const waveC2BundlePath = path.join(ROOT, "apps", "web", "src", "data", "mainnetBatchPrivateRoutingBundle.ts");
+if (!fs.existsSync(waveC2BundlePath) || !fs.readFileSync(waveC2BundlePath, "utf8").includes(waveC2ReportHash)) {
+  rootAlignErrors.push("mainnetBatchPrivateRoutingBundle.ts missing Wave C2 reportHash");
+}
+if (rootAlignErrors.length > 0) {
+  fail("1,576-leaf full-height root & reportHash cross-file alignment", rootAlignErrors.join("; "));
+} else {
+  pass("1,576-leaf full-height root & Scope A/C reportHashes aligned across evidence.json, README, THREAT-MODEL, verifiedEvidence & bundles");
 }
 
 // Verify unified red-team count (23/23: 13 Gate-3 + 2 Gate-5 + 8 Gate-6) and valid firewall rule IDs in README
@@ -314,11 +355,12 @@ if (readmeText.includes("23/23 findings fixed") && redteamText.includes("All 23 
   fail("Unified red-team count alignment", "Expected 23/23 across README.md, THREAT-MODEL.md, and docs/REDTEAM-REPORT.md");
 }
 
-// 8. Secret canary scan across ALL local secrets/ keys (period, contractor, auditor-attestation, viewing-keys)
+// 8. Secret canary scan across ALL local secrets/ keys (period 12/18, contractor 12/18, period 12/31 v6, v6 contractors, auditor-attestation, viewing-keys)
 const canaries = [];
 const keyFiles = [
   { rel: "secrets/period-2026-12-18.key", label: "period-2026-12-18.key" },
   { rel: "secrets/contractor-2026-12-18.key", label: "contractor-2026-12-18.key" },
+  { rel: "secrets/period-2026-12-31-v6.key", label: "period-2026-12-31-v6.key" },
   { rel: "secrets/live-run-2026-12-18/auditor-attestation.key", label: "auditor-attestation.key" },
 ];
 for (const kf of keyFiles) {
@@ -330,6 +372,19 @@ for (const kf of keyFiles) {
       canaries.push({ label: `${kf.label} (dec)`, val: BigInt("0x" + raw).toString() });
     }
   }
+}
+const v6ContractorsFile = path.join(ROOT, "secrets", "v6-contractors-2026-12-31.json");
+if (fs.existsSync(v6ContractorsFile)) {
+  const rawC = JSON.parse(fs.readFileSync(v6ContractorsFile, "utf8"));
+  const items = Array.isArray(rawC?.recipients) ? rawC.recipients : Array.isArray(rawC) ? rawC : [];
+  items.forEach((entry, idx) => {
+    for (const field of ["privateKey", "key", "secretKey"]) {
+      if (typeof entry?.[field] === "string" && entry[field].length >= 32) {
+        const bare = entry[field].trim().replace(/^0x/i, "").toLowerCase();
+        canaries.push({ label: `v6-contractors[${idx}].${field}`, val: bare });
+      }
+    }
+  });
 }
 const vkFile = path.join(ROOT, "secrets", "live-run-2026-12-18", "viewing-keys.json");
 if (fs.existsSync(vkFile)) {

@@ -128,30 +128,34 @@ export function applyMainnetBundleCheat(base: AuditBundleV2, cheat: CheatId): Au
   if (cheat === "none") return b;
 
   if (cheat === "missing_payout") {
-    // Works for both 2026-12-18 (L002) and 2026-12-24 Private Routing (PR-01) bundles
-    const l002Rec = b.rpcRecords.find(
+    // Works for 2026-12-31 Wave C2 1->3 Batch (PRB-01), 2026-12-18 (L002), and 2026-12-24 Private Routing (PR-01)
+    const targetRec = b.rpcRecords.find(
       (r) =>
+        (r.tx.hash ?? "").toLowerCase().startsWith("0x27e2637a") ||
         (r.tx.hash ?? "").toLowerCase().startsWith("0x2a6ec93d") ||
         (r.tx.hash ?? "").toLowerCase().startsWith("0x21c6f856"),
     );
-    if (l002Rec) {
+    if (targetRec) {
       const targetTopics = new Set([
+        padTopicAddr("0x4528B241D927c51BeB9A5aaf570C28C7a5C0A065"),
         padTopicAddr("0xC4B42a9dE1eFe79A85F27e7B21b3F2D21cD6E2A5"),
         padTopicAddr("0x020A191d34d12A676d0f911199887c9CBaB88491"),
         padTopicAddr("0xb892BaBCccf960df10f84830060B5287416e2939"),
       ]);
-      l002Rec.receipt.logs = l002Rec.receipt.logs.filter((lg) => {
+      targetRec.receipt.logs = targetRec.receipt.logs.filter((lg) => {
         if (lg.topics[0]?.toLowerCase() !== TOPIC_TRANSFER) return true;
         if (lg.topics[2] && targetTopics.has(lg.topics[2].toLowerCase())) return false;
         const val = BigInt(lg.data || "0x0");
-        return val !== 800000000000000000n && val !== 1000000000000000000n;
+        return val !== 500000000000000000n && val !== 800000000000000000n && val !== 1000000000000000000n;
       });
     }
     return b;
   }
 
   if (cheat === "tampered_amount") {
-    if (b.manifestCsv.includes(",0.80,2026-12-18-private-payroll-proof,")) {
+    if (b.manifestCsv.includes(",0.50,v6-batch-pr-2026-12-31,")) {
+      b.manifestCsv = b.manifestCsv.replace(",0.50,v6-batch-pr-2026-12-31,", ",0.500000000000000001,v6-batch-pr-2026-12-31,");
+    } else if (b.manifestCsv.includes(",0.80,2026-12-18-private-payroll-proof,")) {
       b.manifestCsv = b.manifestCsv.replace(",0.80,2026-12-18-private-payroll-proof,", ",0.90,2026-12-18-private-payroll-proof,");
     } else if (b.manifestCsv.includes(",1.00,bsc-mainnet-private-routing,")) {
       b.manifestCsv = b.manifestCsv.replace(",1.00,bsc-mainnet-private-routing,", ",1.25,bsc-mainnet-private-routing,");
@@ -168,13 +172,14 @@ export function applyMainnetBundleCheat(base: AuditBundleV2, cheat: CheatId): Au
   }
 
   if (cheat === "unlisted_outflow") {
-    const l002Rec = b.rpcRecords.find(
+    const targetRec = b.rpcRecords.find(
       (r) =>
+        (r.tx.hash ?? "").toLowerCase().startsWith("0x27e2637a") ||
         (r.tx.hash ?? "").toLowerCase().startsWith("0x2a6ec93d") ||
         (r.tx.hash ?? "").toLowerCase().startsWith("0x21c6f856"),
     );
-    if (l002Rec) {
-      l002Rec.receipt.logs.push({
+    if (targetRec) {
+      targetRec.receipt.logs.push({
         address: USDT_BSC,
         topics: [TOPIC_TRANSFER, padTopicAddr(HINKAL_BSC), padTopicAddr("0xdead00000000000000000000000000000000beef")],
         data: "0x" + (250000000000000000n).toString(16).padStart(64, "0"),
@@ -192,9 +197,11 @@ export function applyMainnetBundleCheat(base: AuditBundleV2, cheat: CheatId): Au
 
   if (cheat === "legacy_note_double_spend") {
     // Inject a PURE SHIELDED second spend tx (zero public ERC-20 transfers -> cannot be caught by v2 unlisted_outflow!)
-    // replaying L001's exact real on-chain Nullified event so v3's doubleSpendAudit catches DOUBLE_SPEND_NULLIFIER_REPLAY directly.
-    const l001Rec = b.rpcRecords.find((r) => (r.tx.hash ?? "").toLowerCase().startsWith("0xad37a594"));
-    const realNullLog = l001Rec?.receipt.logs.find((lg) => lg.topics[0]?.toLowerCase() === TOPIC_NULLIFIED);
+    // replaying an existing real on-chain Nullified event so v3's doubleSpendAudit catches DOUBLE_SPEND_NULLIFIER_REPLAY directly.
+    const spendRec = b.rpcRecords.find((r) =>
+      r.receipt.logs.some((lg) => lg.topics[0]?.toLowerCase() === TOPIC_NULLIFIED),
+    );
+    const realNullLog = spendRec?.receipt.logs.find((lg) => lg.topics[0]?.toLowerCase() === TOPIC_NULLIFIED);
     const replayedNullHex = realNullLog?.data ?? LEGACY_DOUBLE_SPEND_MATH_DEMO.nullifierOriginal;
     const replayedNull = BigInt(replayedNullHex);
     const relayAddr = "0x389098F4296A42A23D61A58594A543B4177A0643";
@@ -295,6 +302,14 @@ export const NON_ROUND_PAYROLL_CSV = [
   "seq,lineId,payee,method,address,token,amount,memo,salt",
   `1,PAY-01,Core Protocol Eng,private,"${PRIVATE_ADDR_1}",${USDT_BSC},1347,2026-12 sprint + bonus,0x0000000000000000000000000000000000000000000000000000000000000011`,
   `2,PAY-02,Security Reviewer,private,"${PRIVATE_ADDR_2}",${USDT_BSC},2890,2026-12 audit retainer,0x0000000000000000000000000000000000000000000000000000000000000012`,
+].join("\n");
+
+/** Clean, immediately runnable 1->3 equal-denomination (0.50 USDT x 3) Private Routing default template for /pay. */
+export const DEFAULT_PR_BATCH_1_TO_3_CSV = [
+  "seq,lineId,payee,method,address,token,amount,memo,salt",
+  `1,PRB-01,Protocol Engineer 1,private_routing,${getAddress("0x4528B241D927c51BeB9A5aaf570C28C7a5C0A065")},${USDT_BSC},0.50,equal-denom-batch-pr,0x0000000000000000000000000000000000000000000000000000000000000031`,
+  `2,PRB-02,Security Reviewer 2,private_routing,${getAddress("0x952E9a777a713dB643EdA2Cb0210162A904Ff074")},${USDT_BSC},0.50,equal-denom-batch-pr,0x0000000000000000000000000000000000000000000000000000000000000032`,
+  `3,PRB-03,Infrastructure Ops 3,private_routing,${getAddress("0x9441b91eC5AcF40dDb5B42b9518B12e278BbcF76")},${USDT_BSC},0.50,equal-denom-batch-pr,0x0000000000000000000000000000000000000000000000000000000000000033`,
 ].join("\n");
 
 /** Sample 1->2 standard-denomination Hinkal Private Routing CSV using stateless placeholder addresses (replace before live execution). */

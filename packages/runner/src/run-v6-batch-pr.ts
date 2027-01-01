@@ -54,6 +54,7 @@ import {
   type RpcReceipt,
   type RpcTx,
 } from "@veilroll/core/src/txparse.js";
+import { assertValidTxCompletionTime, computeTxCompletionTimestamp } from "@veilroll/core/src/util.js";
 
 const req = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -215,7 +216,7 @@ export interface BatchPrExecutionDeps {
   depositAndWithdraw: (
     amounts: bigint[],
     recipients: string[],
-    delaySeconds: number,
+    txCompletionTime: number,
     feeStructure: FeeStructureLike,
   ) => Promise<{ depositTxHash: string; scheduleId: string }>;
   checkSendTransactionStatus: (scheduleId: string) => Promise<{ transactions?: ScheduleTxItem[] }>;
@@ -1038,10 +1039,12 @@ export async function executeBatchPrWithWal(deps: BatchPrExecutionDeps): Promise
 
   let pr: { depositTxHash: string; scheduleId: string };
   try {
+    // Hinkal SDK depositAndWithdraw expects a Unix timestamp in seconds (completion deadline, NOT a relative delay or minimum wait time).
+    const txCompletionTime = computeTxCompletionTimestamp(deps.delaySeconds, Math.floor(now().getTime() / 1000));
     pr = await deps.depositAndWithdraw(
       deps.specs.map((s) => s.amountWei),
       deps.specs.map((s) => s.address),
-      deps.delaySeconds,
+      txCompletionTime,
       deps.feeStructure,
     );
   } catch (err) {
@@ -1315,9 +1318,10 @@ async function runCli(): Promise<void> {
       ]);
       return { bnbBal, usdtBal, totalGrossWei, minBnbWei: estimatedGasBnbWei * 2n };
     },
-    depositAndWithdraw: async (amounts, recipients, delaySec, fsOverride) => {
+    depositAndWithdraw: async (amounts, recipients, txCompletionTime, fsOverride) => {
+      const validatedCompletionTime = assertValidTxCompletionTime(txCompletionTime);
       const sdk = await ensureSdk();
-      return sdk.depositAndWithdraw(56, USDT_BSC, amounts, recipients, delaySec, fsOverride);
+      return sdk.depositAndWithdraw(56, USDT_BSC, amounts, recipients, validatedCompletionTime, fsOverride);
     },
     checkSendTransactionStatus: async (id) => {
       if (preparedSdk) return preparedSdk.checkSendTransactionStatus(id);

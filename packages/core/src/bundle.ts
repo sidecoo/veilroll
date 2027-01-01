@@ -458,6 +458,7 @@ export function verifyAuditBundle(
     recomputedCommitment: string;
     grossAmountWei: string;
     matched: boolean;
+    used: boolean;
   }[] = [];
   for (const { parsed } of parsedList) {
     if (!parsed.depositOnChainUtxos) continue;
@@ -478,6 +479,7 @@ export function verifyAuditBundle(
           recomputedCommitment: hex64(recomputed),
           grossAmountWei: amt.toString(),
           matched: recomputed === nc.commitment,
+          used: false,
         });
       } catch {
         /* ignore non-onchain encrypted payloads */
@@ -499,8 +501,9 @@ export function verifyAuditBundle(
         hit.used = true;
         const depCheck =
           line.method === "private_routing"
-            ? onChainDepositChecks.find((d) => sameAddr(d.token, line.token) && BigInt(d.grossAmountWei) >= line.amount)
+            ? onChainDepositChecks.find((d) => !d.used && sameAddr(d.token, line.token) && BigInt(d.grossAmountWei) >= line.amount)
             : undefined;
+        if (depCheck) depCheck.used = true;
         if (depCheck && !depCheck.matched) {
           t1Problems.push(`line ${line.seq} (${line.lineId}): DepositOnChainUtxos Poseidon4 commitment mismatch`);
         }

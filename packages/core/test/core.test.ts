@@ -8,12 +8,14 @@ import {
   BSC_SHALLOW_POOL_EMPIRICAL,
   HINKAL_ABI_FRAGMENTS,
   HINKAL_BSC,
+  MIN_VALID_TX_COMPLETION_TIME_SEC,
   PAYMENT_PROOF_V1_SCHEMA,
   PAYMENT_PROOF_V2_SCHEMA,
   TOPIC_NEW_COMMITMENT,
   TOPIC_NULLIFIED,
   TOPIC_TRANSFER,
   USDT_BSC,
+  assertValidTxCompletionTime,
   buildAccountingCsv,
   buildAuditMessage,
   buildAuditorAttestationMessage,
@@ -25,6 +27,7 @@ import {
   canonicalJson,
   computeBundleSha256,
   computePoseidonMerkleRoot,
+  computeTxCompletionTimestamp,
   evaluatePrivacyFirewall,
   formatExactWeiDecimal,
   hex64,
@@ -132,6 +135,14 @@ describe("@veilroll/core isolation and formatting", () => {
     expect(formatExactWeiDecimal(306052552995914469n, 18)).toBe("0.306052552995914469");
     expect(formatExactWeiDecimal(62625776358658937n, 18)).toBe("0.062625776358658937");
     expect(formatExactWeiDecimal(-123456789012345678n, 18)).toBe("-0.123456789012345678");
+  });
+
+  it("txCompletionTime guard rejects relative delays (< 1_700_000_000) and computes valid Unix deadlines", () => {
+    expect(() => assertValidTxCompletionTime(300)).toThrow(/Unix timestamp in seconds/);
+    expect(() => assertValidTxCompletionTime(86_400)).toThrow(/completion deadline, not a minimum wait time/);
+    expect(assertValidTxCompletionTime(MIN_VALID_TX_COMPLETION_TIME_SEC)).toBe(MIN_VALID_TX_COMPLETION_TIME_SEC);
+    expect(computeTxCompletionTimestamp(300, 1_798_800_000)).toBe(1_798_800_300);
+    expect(() => computeTxCompletionTimestamp(-1, 1_798_800_000)).toThrow(/Invalid completion window/);
   });
 });
 

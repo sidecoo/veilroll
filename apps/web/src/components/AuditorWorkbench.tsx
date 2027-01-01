@@ -19,10 +19,15 @@ import {
   buildVerifiedAuditProofPackage,
 } from "../lib/offlineAuditExport";
 import { MAINNET_AUDIT_BUNDLE_2026_12_18 } from "../data/mainnetProofBundle";
+import { MAINNET_BATCH_PRIVATE_ROUTING_BUNDLE_2026_12_31 } from "../data/mainnetBatchPrivateRoutingBundle";
 import { MAINNET_PRIVATE_ROUTING_BUNDLE_2026_12_24 } from "../data/mainnetPrivateRoutingBundle";
 import { MERKLE_ROOT_PROOF } from "../data/verifiedEvidence";
 
-export type AuditorDatasetMode = "mainnet_bundle" | "private_routing_bundle" | "import_bundle";
+export type AuditorDatasetMode =
+  | "batch_pr_bundle"
+  | "mainnet_bundle"
+  | "private_routing_bundle"
+  | "import_bundle";
 
 interface AuditorWorkbenchProps {
   offlineOnly?: boolean;
@@ -71,7 +76,7 @@ export function AuditorWorkbench({
   activeCheat: controlledCheat,
   onActiveCheatChange,
 }: AuditorWorkbenchProps = {}) {
-  const [internalMode, setInternalMode] = useState<AuditorDatasetMode>("mainnet_bundle");
+  const [internalMode, setInternalMode] = useState<AuditorDatasetMode>("batch_pr_bundle");
   const [internalCheat, setInternalCheat] = useState<CheatId>("none");
 
   const mode = controlledMode ?? internalMode;
@@ -130,6 +135,9 @@ export function AuditorWorkbench({
   };
 
   const activeBundle: AuditBundleV2 | null = useMemo(() => {
+    if (mode === "batch_pr_bundle") {
+      return applyMainnetBundleCheat(MAINNET_BATCH_PRIVATE_ROUTING_BUNDLE_2026_12_31, activeCheat);
+    }
     if (mode === "mainnet_bundle") {
       return applyMainnetBundleCheat(MAINNET_AUDIT_BUNDLE_2026_12_18, activeCheat);
     }
@@ -141,11 +149,25 @@ export function AuditorWorkbench({
 
   const bundleResult = useMemo(() => {
     if (!activeBundle) return null;
-    const isBuiltInUnmodified = (mode === "mainnet_bundle" || mode === "private_routing_bundle") && activeCheat === "none";
+    const isBuiltInUnmodified =
+      (mode === "batch_pr_bundle" || mode === "mainnet_bundle" || mode === "private_routing_bundle") &&
+      activeCheat === "none";
     return verifyAuditBundle(activeBundle, isBuiltInUnmodified ? "built-in-mainnet-proof" : "third-party-imported");
   }, [activeBundle, mode, activeCheat]);
 
   const visibleCheats = useMemo(() => {
+    if (mode === "batch_pr_bundle") {
+      return CHEAT_OPTIONS.filter((c) =>
+        [
+          "none",
+          "missing_payout",
+          "tampered_amount",
+          "unlisted_outflow",
+          "forged_attestation",
+          "legacy_note_double_spend",
+        ].includes(c.id),
+      );
+    }
     if (mode === "private_routing_bundle") {
       return CHEAT_OPTIONS.filter((c) =>
         ["none", "missing_payout", "tampered_amount", "unlisted_outflow", "forged_attestation"].includes(c.id),
@@ -386,6 +408,19 @@ export function AuditorWorkbench({
         <div className="control-bar no-print" role="group" aria-label="Auditor dataset selector">
           <button
             type="button"
+            className={mode === "batch_pr_bundle" ? "btn btn-active" : "btn"}
+            aria-pressed={mode === "batch_pr_bundle"}
+            data-testid="mode-batch-pr-bundle"
+            onClick={() => {
+              setMode("batch_pr_bundle");
+              setActiveCheat("none");
+              setExportNote(null);
+            }}
+          >
+            2026-12-31 1→3 Batch PR (4 Txs · 3/3 Poseidon4 · Default)
+          </button>
+          <button
+            type="button"
             className={mode === "mainnet_bundle" ? "btn btn-active" : "btn"}
             aria-pressed={mode === "mainnet_bundle"}
             data-testid="mode-mainnet-bundle"
@@ -395,7 +430,7 @@ export function AuditorWorkbench({
               setExportNote(null);
             }}
           >
-            2026-12-18 Shielded Payroll (4 Txs · 1,363-Leaf Root Checked)
+            2026-12-18 Shielded Payroll (4 Txs · Local Groth16)
           </button>
           <button
             type="button"
@@ -408,7 +443,7 @@ export function AuditorWorkbench({
               setExportNote(null);
             }}
           >
-            2026-12-24 Private Routing PR-01 (2 Txs · DepositOnChainUtxos)
+            2026-12-24 Private Routing PR-01 (2 Txs)
           </button>
           <button
             type="button"
@@ -424,7 +459,7 @@ export function AuditorWorkbench({
           </button>
         </div>
 
-        {(mode === "mainnet_bundle" || mode === "private_routing_bundle") && (
+        {(mode === "batch_pr_bundle" || mode === "mainnet_bundle" || mode === "private_routing_bundle") && (
           <div style={{ marginBlockStart: "0.9rem" }} className="no-print">
             <div className="control-bar" role="group" aria-label="Real mainnet tamper attacks">
               <span className="metric-label" style={{ marginInlineEnd: "0.35rem" }}>
@@ -443,18 +478,22 @@ export function AuditorWorkbench({
                   }}
                 >
                   {c.id === "none"
-                    ? mode === "private_routing_bundle"
-                      ? "Honest Private Routing Baseline (2 Real Txs)"
-                      : c.label
+                    ? mode === "batch_pr_bundle"
+                      ? "Honest 1→3 Batch Baseline (4 Real Txs)"
+                      : mode === "private_routing_bundle"
+                        ? "Honest Private Routing Baseline (2 Real Txs)"
+                        : c.label
                     : c.label}
                 </button>
               ))}
             </div>
             <div className={`notice ${activeCheat === "none" ? "notice-pass" : "notice-fail"}`} style={{ marginBlockStart: "0.75rem" }}>
               <strong>{activeCheat === "none" ? "Authentic BSC Mainnet Bundle:" : `Injected Attack (${activeCheatMeta.shortTag}):`}</strong>{" "}
-              {activeCheat === "none" && mode === "private_routing_bundle"
-                ? "Unmodified 2026-12-24 BSC mainnet DepositOnChainUtxos deposit (0x5cdbbe5d…609c) + relayed withdrawal (0x21c6f856…df4f). Separate integration scope from the 2026-12-18 1,363-leaf root-checked payroll period."
-                : activeCheatMeta.description}
+              {activeCheat === "none" && mode === "batch_pr_bundle"
+                ? "Unmodified 2026-12-31 Wave C2 BSC mainnet 1→3 batch deposit (0x53b8…65a28f) + 3 relayed withdrawals (0.50 USDT × 3, 3/3 BN254 Poseidon4 match, reportHash 30302f07…74eb, leaves #1,556–#1,558 verified inside the unified 1,576-leaf Merkle root at block 142,755,687)."
+                : activeCheat === "none" && mode === "private_routing_bundle"
+                  ? "Unmodified 2026-12-24 BSC mainnet DepositOnChainUtxos deposit (0x5cdbbe5d…609c) + relayed withdrawal (0x21c6f856…df4f), leaf #1,466 verified inside the unified 1,576-leaf Merkle root at block 142,755,687."
+                  : activeCheatMeta.description}
             </div>
           </div>
         )}
@@ -474,6 +513,13 @@ export function AuditorWorkbench({
               </p>
             </div>
             <div className="control-bar">
+              <button
+                type="button"
+                className="btn btn-subtle"
+                onClick={() => handleLoadJsonText(JSON.stringify(MAINNET_BATCH_PRIVATE_ROUTING_BUNDLE_2026_12_31, null, 2))}
+              >
+                Load 12/31 1→3 Batch Bundle
+              </button>
               <button
                 type="button"
                 className="btn btn-subtle"
@@ -568,8 +614,8 @@ export function AuditorWorkbench({
               <div className="notice notice-pass offline-bundle-bar no-print" data-testid="offline-auditor-bundle-callout">
                 <strong>Single-File Offline Auditor Bundle:</strong>{" "}
                 <em>&ldquo;Verify what someone says without compromising their privacy.&rdquo;</em> One-click export bundles{" "}
-                <span className="mono">reportHash</span>, BN254 Poseidon4 Merkle root (1,363 leaves), Fulcio/Rekor Sigstore
-                enclave verification, and EIP-191 signatures into a standalone zero-secret audit artifact.
+                <span className="mono">reportHash</span>, BN254 Poseidon4 Merkle root ({MERKLE_ROOT_PROOF.totalLeaves.toLocaleString()} leaves),
+                Fulcio/Rekor Sigstore enclave verification, and EIP-191 signatures into a standalone zero-secret audit artifact.
               </div>
             )}
 
@@ -715,9 +761,7 @@ export function AuditorWorkbench({
                         ? `PASS at block ${bundleResult.tier3ViewingKeyBoundary.rootCheckBlock?.toLocaleString()}`
                         : bundleResult.tier3ViewingKeyBoundary.status === "ATTESTATION_INVALID"
                           ? "Not attested (signature invalid)"
-                          : mode === "private_routing_bundle"
-                            ? "Not included (separate scope from blk 140,237,525 1,363-leaf root)"
-                            : "Not attested"}
+                          : "Not attested"}
                     </strong>
                   </li>
                   <li>
@@ -1249,21 +1293,24 @@ export function AuditorWorkbench({
         )}
       </section>
 
-      {/* Full-Tree Leaf-0 On-Chain Merkle Root Reconstruction Proof (2026-12-18 Period Scope) */}
+      {/* Full-Tree Leaf-0 On-Chain Merkle Root Reconstruction Proof (Unified Full-Height Coverage: Scopes A, B & C) */}
       <section className="ledger-card" aria-labelledby="merkle-heading">
         <div className="ledger-card-header">
           <div>
             <h3 id="merkle-heading" className="ledger-card-title">
-              2026-12-18 Full-Tree Commitment Root Parity (Leaves 0 – {(MERKLE_ROOT_PROOF.totalLeaves - 1).toLocaleString()})
+              Unified Full-Height Commitment Root Parity (Leaves 0 – {(MERKLE_ROOT_PROOF.totalLeaves - 1).toLocaleString()})
             </h3>
             <p className="ledger-card-subtitle">
-              Rebuilt offline from leaf 0 through all {MERKLE_ROOT_PROOF.totalLeaves.toLocaleString()} commitments covering the
-              2026-12-18 4-tx payroll run and matched against <span className="mono">getRootHash()</span> /{" "}
-              <span className="mono">m_index()</span> at block {MERKLE_ROOT_PROOF.blockNumber.toLocaleString()} across two BSC RPCs
-              (the later 2026-12-24 Private Routing slice at block 141,260,216 is audited separately).
+              Rebuilt offline from leaf 0 through all {MERKLE_ROOT_PROOF.totalLeaves.toLocaleString()} commitments and matched
+              against <span className="mono">getRootHash()</span> / <span className="mono">m_index()</span> at block{" "}
+              {MERKLE_ROOT_PROOF.blockNumber.toLocaleString()} across two independent BSC RPCs — covering{" "}
+              <strong>Scope A</strong> (L001 leaf #{MERKLE_ROOT_PROOF.scopeLeafIndices.scopeA_L001.toLocaleString()}),{" "}
+              <strong>Scope B</strong> (PR-01 leaf #{MERKLE_ROOT_PROOF.scopeLeafIndices.scopeB_PR01.toLocaleString()}), and{" "}
+              <strong>Scope C</strong> (1→3 batch leaves #{MERKLE_ROOT_PROOF.scopeLeafIndices.scopeC_BatchLegs[0].toLocaleString()}–#
+              {MERKLE_ROOT_PROOF.scopeLeafIndices.scopeC_BatchLegs[2].toLocaleString()}) in one continuous Merkle root.
             </p>
           </div>
-          <span className="stamp stamp-pass">100% DUAL-RPC ROOT MATCH</span>
+          <span className="stamp stamp-pass">100% DUAL-RPC ROOT MATCH ({MERKLE_ROOT_PROOF.totalLeaves.toLocaleString()} LEAVES)</span>
         </div>
 
         <div tabIndex={0} role="region" aria-labelledby="merkle-table-caption" className="table-wrapper">
@@ -1308,6 +1355,81 @@ export function AuditorWorkbench({
                   </td>
                 </tr>
               ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Honest Trust Assumptions & BN254 Cryptographic Boundary */}
+      <section
+        className="ledger-card trust-boundary-card"
+        aria-labelledby="bn254-trust-boundary-heading"
+        data-testid="bn254-trust-boundary-panel"
+      >
+        <div className="ledger-card-header">
+          <div>
+            <h3 id="bn254-trust-boundary-heading" className="ledger-card-title">
+              Cryptographic Trust Assumptions &amp; BN254 Boundary
+            </h3>
+            <p className="ledger-card-subtitle">
+              Exact statement of what Veilroll&apos;s deterministic bookkeeping verifies independently versus what still
+              depends on Hinkal&apos;s underlying BN254 Groth16 circuits and classical signatures.
+            </p>
+          </div>
+          <span className="stamp stamp-neutral">CANDID CRYPTOGRAPHIC BOUNDARY</span>
+        </div>
+
+        <blockquote className="trust-boundary-quote">
+          Veilroll recomputes your payroll commitments and balances from openings and receipts, without relying on Groth16
+          soundness. Hinkal&apos;s pool solvency still does.
+        </blockquote>
+
+        <div tabIndex={0} role="region" aria-labelledby="bn254-boundary-table-caption" className="table-wrapper">
+          <table className="data-table">
+            <caption id="bn254-boundary-table-caption">
+              Separation Between Deterministic Accounting Checks and Underlying Protocol Assumptions
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Layer</th>
+                <th scope="col">Cryptographic Basis</th>
+                <th scope="col">What Fails / Holds Under a BN254 or Groth16 Soundness Break</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Veilroll Accounting &amp; Reconciliation</th>
+                <td data-label="Cryptographic Basis">
+                  Direct recomputation of <span className="mono">Poseidon4(amount, token, stealth, ts)</span>, raw ERC-20{" "}
+                  <span className="mono">Transfer</span> logs, <span className="mono">0 wei</span> conservation, nullifier
+                  uniqueness, and {MERKLE_ROOT_PROOF.totalLeaves.toLocaleString()}-leaf Merkle root parity
+                </td>
+                <td data-label="Boundary">
+                  <strong>Independent of Groth16 soundness:</strong> a forged SNARK proof cannot fool Veilroll&apos;s auditor
+                  about whether a contractor was paid or whether period deposits equal outflows + fees + closing notes.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Hinkal Shielded Pool Solvency</th>
+                <td data-label="Cryptographic Basis">
+                  BN254 Groth16 zero-knowledge spend circuits + trusted setup on Hinkal&apos;s BSC pool contract
+                </td>
+                <td data-label="Boundary">
+                  <strong>Still relies on Groth16 soundness:</strong> an attacker who breaks BN254 Groth16 could mint
+                  unbacked notes inside Hinkal&apos;s pool and drain pooled liquidity.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Signatures, Stealth Keys &amp; Enclave Attestation</th>
+                <td data-label="Cryptographic Basis">
+                  BabyJubJub stealth addresses, EIP-191 secp256k1 manifest/delegation signatures, Fulcio/Rekor P-256/P-384,
+                  and GCP Confidential Space RS256 JWTs
+                </td>
+                <td data-label="Boundary">
+                  <strong>Not post-quantum:</strong> all signature and stealth-key primitives rely on classical elliptic-curve
+                  or RSA hardness assumptions. Veilroll does not claim post-quantum security.
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>
