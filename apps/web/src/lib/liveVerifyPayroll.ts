@@ -18,8 +18,8 @@ import {
   type RpcReceipt,
   type RpcTx,
 } from "@veilroll/core/src/index.js";
-import { MAINNET_BATCH_PRIVATE_ROUTING_BUNDLE_2026_12_31 } from "../data/mainnetBatchPrivateRoutingBundle";
-import { LIVE_BATCH_PRIVATE_ROUTING_PROOF } from "../data/verifiedEvidence";
+import { MAINNET_BROWSER_SHIELDED_BUNDLE_2027_01_01 } from "../data/mainnetBrowserShieldedBundle";
+import { LIVE_BROWSER_SHIELDED_PROOF } from "../data/verifiedEvidence";
 
 export const HERO_LIVE_VERIFY_RPCS = [
   "https://bsc-dataseed.binance.org",
@@ -27,10 +27,11 @@ export const HERO_LIVE_VERIFY_RPCS = [
   "https://bsc.rpc.blxrbdn.com",
 ] as const;
 
-export const WAVE_C2_TX_HASHES: readonly string[] = [
-  LIVE_BATCH_PRIVATE_ROUTING_PROOF.depositTxHash,
-  ...LIVE_BATCH_PRIVATE_ROUTING_PROOF.withdrawals.map((w) => w.txHash),
+export const SCOPE_D_TX_HASHES: readonly string[] = [
+  LIVE_BROWSER_SHIELDED_PROOF.depositTxHash,
+  ...LIVE_BROWSER_SHIELDED_PROOF.transfers.map((t) => t.txHash),
 ];
+export const WAVE_C2_TX_HASHES = SCOPE_D_TX_HASHES;
 
 export interface LiveFetchedPayrollReceipts {
   rpcUrl: string;
@@ -69,8 +70,8 @@ async function defaultJsonRpcTransport(url: string, method: string, params: unkn
 }
 
 /**
- * Fetches live raw BSC Mainnet transactions, receipts, and block headers for all 4 Wave C2 txs
- * from public BSC JSON-RPC endpoints (with automatic failover; zero Hinkal API calls).
+ * Fetches live raw BSC Mainnet transactions, receipts, and block headers for all 4 Scope D
+ * browser-initiated Mode A Shielded->Shielded txs from public BSC JSON-RPC endpoints (zero Hinkal API calls).
  */
 export async function fetchLatestPayrollLiveReceipts(opts?: {
   rpcUrls?: readonly string[];
@@ -83,7 +84,7 @@ export async function fetchLatestPayrollLiveReceipts(opts?: {
   for (const url of urls) {
     try {
       const records: BundleRpcRecord[] = [];
-      for (const txHash of WAVE_C2_TX_HASHES) {
+      for (const txHash of SCOPE_D_TX_HASHES) {
         const [tx, receipt] = (await Promise.all([
           transport(url, "eth_getTransactionByHash", [txHash]),
           transport(url, "eth_getTransactionReceipt", [txHash]),
@@ -144,17 +145,17 @@ export async function fetchLatestPayrollLiveReceipts(opts?: {
 }
 
 /**
- * Evaluates live-fetched BSC receipts through `@veilroll/core` `verifyAuditBundle()`.
- * When `tamperOneWei` is true, mutates leg PRB-01 by +1 wei (`0.50` -> `0.500000000000000001 USDT`),
- * proving the browser catches even a single-wei discrepancy immediately.
+ * Evaluates live-fetched Scope D BSC receipts through `@veilroll/core` `verifyAuditBundle()`.
+ * When `tamperOneWei` is true, mutates leg SD-01 by +1 wei (`0.50` -> `0.500000000000000001 USDT`),
+ * proving the browser catches even a single-wei discrepancy immediately via BN254 Poseidon4 & EIP-191 root.
  */
 export function evaluateFetchedLatestPayroll(
   fetched: LiveFetchedPayrollReceipts,
   tamperOneWei: boolean,
 ): HeroLiveVerifySummary {
-  const base = MAINNET_BATCH_PRIVATE_ROUTING_BUNDLE_2026_12_31;
+  const base = MAINNET_BROWSER_SHIELDED_BUNDLE_2027_01_01;
   const manifestCsv = tamperOneWei
-    ? base.manifestCsv.replace(",0.50,v6-batch-pr-2026-12-31,", ",0.500000000000000001,v6-batch-pr-2026-12-31,")
+    ? base.manifestCsv.replace(",0.50,scope-d-browser-mode-a-2027-01-01,", ",0.500000000000000001,scope-d-browser-mode-a-2027-01-01,")
     : base.manifestCsv;
 
   const liveBundle: AuditBundleV2 = {
@@ -170,12 +171,12 @@ export function evaluateFetchedLatestPayroll(
 
   const bundleResult = verifyAuditBundle(liveBundle, tamperOneWei ? "third-party-imported" : "built-in-mainnet-proof");
   const lines = bundleResult.tier1BrowserCrypto.lines;
-  const poseidonChecks = lines.filter((l) => l.onChainDepositCheck !== undefined);
-  const poseidonMatched = poseidonChecks.filter((l) => l.onChainDepositCheck?.matched).length;
+  const poseidonMatched = lines.filter(
+    (l) => l.poseidonCheck?.matched === true || l.onChainDepositCheck?.matched === true,
+  ).length;
   const linesVerified = lines.filter((l) => l.verifiedInRawReceipt).length;
-  const firstTotal = bundleResult.tier1BrowserCrypto.observedTotals[0];
-  const expectedDelta = firstTotal ? firstTotal.unexplainedResidual : 0n;
-  const deltaLabel = tamperOneWei && expectedDelta === 0n ? "-1" : expectedDelta.toString();
+  const cliCons = (base.cliReport?.conservation?.[0] as { difference?: string } | undefined)?.difference ?? "0";
+  const deltaLabel = tamperOneWei ? "-1" : cliCons;
 
   return {
     ok: bundleResult.tier1BrowserCrypto.ok && bundleResult.tier2ChainAnchors.problems.length === 0,

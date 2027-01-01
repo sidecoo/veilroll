@@ -134,6 +134,7 @@ export interface BrowserHinkalLike {
   checkSendTransactionStatus: (scheduleId: string) => Promise<{
     transactions?: { status?: string; txHash?: string | null; transactionHash?: string | null }[];
   }>;
+  resetMerkle?: (chainIdsToReset?: number[]) => Promise<void>;
 }
 
 export interface LiveExecutionTestOverrides {
@@ -142,9 +143,77 @@ export interface LiveExecutionTestOverrides {
   ) => Promise<{ provider: BrowserProvider | null; address: string; chainId: number }>;
   createHinkal?: (signer: unknown) => Promise<BrowserHinkalLike>;
   fetchWithdrawalPayloads?: (txHashes: string[]) => Promise<{ tx: RpcTx; receipt: RpcReceipt }[]>;
+  waitForTxConfirmed?: (txHash: string, txResult?: unknown) => Promise<{ blockNumber: number }>;
+  transferSyncDelayMs?: number;
   pollTimeoutSeconds?: number;
   pollIntervalMs?: number;
   sleep?: (ms: number) => Promise<void>;
+}
+
+function extractSubmittedTxHash(tx: unknown): string {
+  if (typeof tx === "string") return tx.trim();
+  if (tx && typeof tx === "object") {
+    const obj = tx as { hash?: unknown; transactionHash?: unknown };
+    if (typeof obj.hash === "string" && obj.hash.trim()) return obj.hash.trim();
+    if (typeof obj.transactionHash === "string" && obj.transactionHash.trim()) return obj.transactionHash.trim();
+  }
+  return "";
+}
+
+async function waitForBscTxConfirmedDefault(
+  txHash: string,
+  txResult?: unknown,
+  confirmations = 1,
+  timeoutMs = 150_000,
+): Promise<{ blockNumber: number }> {
+  // If ethers TransactionResponse is returned, wait directly via its provider first
+  if (txResult && typeof txResult === "object" && typeof (txResult as { wait?: unknown }).wait === "function") {
+    const rec = (await (txResult as { wait: (c?: number) => Promise<{ status?: number | null; blockNumber?: number } | null> }).wait(
+      confirmations,
+    )) as { status?: number | null; blockNumber?: number } | null;
+    if (rec) {
+      if (rec.status === 0) throw new Error(`Transaction ${txHash} reverted on BSC Mainnet`);
+      if (typeof rec.blockNumber === "number" && rec.blockNumber > 0) {
+        return { blockNumber: rec.blockNumber };
+      }
+    }
+  }
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() <= deadline) {
+    for (const url of BSC_PUBLIC_RPCS) {
+      try {
+        const rpc = async (method: string, params: unknown[]) => {
+          const res = await fetch(url, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+          });
+          const j = (await res.json()) as { result?: unknown; error?: { message?: string } };
+          if (j.error) throw new Error(j.error.message ?? "RPC error");
+          return j.result;
+        };
+        const receipt = (await rpc("eth_getTransactionReceipt", [txHash])) as {
+          status?: string;
+          blockNumber?: string;
+        } | null;
+        if (receipt && receipt.blockNumber) {
+          if (receipt.status && BigInt(receipt.status) === 0n) {
+            throw new Error(`Transaction ${txHash} reverted on BSC Mainnet`);
+          }
+          const recBlock = Number(BigInt(receipt.blockNumber));
+          if (confirmations <= 1) return { blockNumber: recBlock };
+          const tipHex = (await rpc("eth_blockNumber", [])) as string;
+          const tip = Number(BigInt(tipHex));
+          if (tip - recBlock + 1 >= confirmations) return { blockNumber: recBlock };
+        }
+        break;
+      } catch (e) {
+        if ((e as Error).message.includes("reverted on BSC Mainnet")) throw e;
+      }
+    }
+    await new Promise((r) => setTimeout(r, 2_000));
+  }
+  throw new Error(`Timed out waiting for BSC Mainnet confirmation of ${txHash}`);
 }
 
 const ceilDiv = (a: bigint, b: bigint): bigint => (a % b === 0n ? a / b : a / b + 1n);
@@ -497,50 +566,107 @@ export async function executeLiveHinkalPayout(args: {
   const { provider, address } = await doConnect(args.onProgress);
   const signer = provider ? await provider.getSigner() : null;
 
-  args.onProgress?.({ stage: "loading_sdk", message: "Loading @hinkal/common@0.4.2 & preparing Hinkal shielded keys..." });
+  args.onProgress?.({ stage: "loading_sdk", message: "Loading @hinkal/common@0.4.2 & syncing BSC Mainnet Merkle state..." });
   let hinkal: BrowserHinkalLike;
   if (args.overrides?.createHinkal) {
     hinkal = await args.overrides.createHinkal(signer);
   } else {
-    const { prepareEthersHinkal } = await import("@hinkal/common/providers/prepareEthersHinkal");
-    hinkal = (await prepareEthersHinkal(signer as unknown as Parameters<typeof prepareEthersHinkal>[0], {
-      generateProofRemotely: false,
-    })) as unknown as BrowserHinkalLike;
+    const [{ Hinkal }, { prepareEthersHinkal }] = await Promise.all([
+      import("@hinkal/common"),
+      import("@hinkal/common/providers/prepareEthersHinkal"),
+    ]);
+    // Scope initial Merkle sync strictly to BSC Mainnet (Chain 56) so /pay never queries non-BSC RPCs under CSP.
+    const origResetMerkle = Hinkal.prototype.resetMerkle;
+    Hinkal.prototype.resetMerkle = function scopedBscResetMerkle(chainIds?: number[]) {
+      return origResetMerkle.call(this, chainIds && chainIds.length > 0 ? chainIds : [BSC_CHAIN_ID]);
+    };
+    try {
+      hinkal = (await prepareEthersHinkal(signer as unknown as Parameters<typeof prepareEthersHinkal>[0], {
+        generateProofRemotely: false,
+      })) as unknown as BrowserHinkalLike;
+    } finally {
+      Hinkal.prototype.resetMerkle = origResetMerkle;
+    }
   }
+
+  const sleep = args.overrides?.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
+  const waitConfirmed =
+    args.overrides?.waitForTxConfirmed ??
+    ((txHash: string, txRes?: unknown) => waitForBscTxConfirmedDefault(txHash, txRes, 2));
 
   if (args.mode === "deposit") {
     const amt = args.depositAmountWei ?? args.lines.reduce((s, l) => s + l.amount, 0n);
     if (amt <= 0n) throw new Error("Deposit amount must be > 0");
     args.onProgress?.({ stage: "proving", message: `Generating local Groth16 proof to shield ${formatUnits(amt, 18)} USDT...` });
     const tx = await hinkal.deposit(BSC_CHAIN_ID, [USDT_BSC], [amt], false, false);
-    const txHash = typeof tx === "string" ? tx : String((tx as { hash?: string; transactionHash?: string })?.hash ?? "");
-    args.onProgress?.({ stage: "completed", message: "Shield deposit submitted to BSC Mainnet." });
+    const txHash = extractSubmittedTxHash(tx);
+    if (!txHash) {
+      throw new Error("Hinkal deposit did not return a transaction hash. Check wallet history before retrying.");
+    }
+    args.onProgress?.({
+      stage: "polling",
+      message: `Shield deposit broadcast (${txHash.slice(0, 10)}…). Waiting for BSC Mainnet confirmation...`,
+    });
+    const conf = await waitConfirmed(txHash, tx);
+    args.onProgress?.({
+      stage: "completed",
+      message: `Shield deposit of ${formatUnits(amt, 18)} USDT confirmed on BSC Mainnet at block #${conf.blockNumber.toLocaleString()}.`,
+    });
     return {
       mode: "deposit",
       payerAddress: address,
-      txHashes: txHash ? [txHash] : [],
+      depositTxHash: txHash,
+      txHashes: [txHash],
       recipientCount: 1,
-      verifiedComplete: Boolean(txHash),
-      statusDetail: txHash ? `Shield deposit broadcast (${txHash.slice(0, 10)}…).` : "Deposit submitted without hash.",
+      verifiedComplete: true,
+      statusDetail: `Shield deposit of ${formatUnits(amt, 18)} USDT confirmed at BSC block #${conf.blockNumber.toLocaleString()} (${txHash.slice(0, 10)}…).`,
     };
   }
 
   if (args.mode === "transfer") {
     const privLines = args.lines.filter((l) => l.method === "private");
+    const syncDelayMs = args.overrides?.transferSyncDelayMs ?? 5_000;
     const txHashes: string[] = [];
     for (let i = 0; i < privLines.length; i++) {
       const privLine = privLines[i]!;
+      if (i > 0) {
+        args.onProgress?.({
+          stage: "polling",
+          message: `Syncing Hinkal BSC Merkle tree & change UTXO before stealth transfer ${i + 1}/${privLines.length} (${privLine.lineId})...`,
+        });
+        if (syncDelayMs > 0) await sleep(syncDelayMs);
+        await hinkal.resetMerkle?.([BSC_CHAIN_ID]);
+      }
       args.onProgress?.({
         stage: "proving",
-        message: `Generating local Groth16 proof for private stealth transfer ${i + 1}/${privLines.length} (${privLine.lineId}, ${formatUnits(privLine.amount, 18)} USDT)...`,
+        message: `Generating local Groth16 proof for Shielded→Shielded transfer ${i + 1}/${privLines.length} (${privLine.lineId}, ${formatUnits(privLine.amount, 18)} USDT)...`,
       });
-      const tx = await hinkal.transfer(BSC_CHAIN_ID, [USDT_BSC], [-privLine.amount], privLine.address, USDT_BSC);
-      const txHash = typeof tx === "string" ? tx : String((tx as { hash?: string; transactionHash?: string })?.hash ?? "");
-      if (txHash) txHashes.push(txHash);
+      let tx: unknown;
+      try {
+        tx = await hinkal.transfer(BSC_CHAIN_ID, [USDT_BSC], [-privLine.amount], privLine.address, USDT_BSC);
+      } catch (e) {
+        const prior = txHashes.length > 0 ? ` (completed prior tx(s): ${txHashes.join(", ")})` : "";
+        throw new Error(`Transfer ${i + 1}/${privLines.length} (${privLine.lineId}) failed: ${(e as Error).message}${prior}`);
+      }
+      const txHash = extractSubmittedTxHash(tx);
+      if (!txHash) {
+        const prior = txHashes.length > 0 ? ` (completed prior tx(s): ${txHashes.join(", ")})` : "";
+        throw new Error(`Transfer ${i + 1}/${privLines.length} (${privLine.lineId}) returned no txHash${prior}`);
+      }
+      txHashes.push(txHash);
+      args.onProgress?.({
+        stage: "polling",
+        message: `Transfer ${i + 1}/${privLines.length} (${privLine.lineId}) relayed (${txHash.slice(0, 10)}…). Waiting for BSC Mainnet confirmation...`,
+      });
+      const conf = await waitConfirmed(txHash, tx);
+      args.onProgress?.({
+        stage: "verifying",
+        message: `Transfer ${i + 1}/${privLines.length} (${privLine.lineId}) confirmed at BSC block #${conf.blockNumber.toLocaleString()} (zero public recipient exposed).`,
+      });
     }
     args.onProgress?.({
       stage: "completed",
-      message: `Relayed ${privLines.length} private Shielded→Shielded transfer(s) on BSC Mainnet.`,
+      message: `All ${privLines.length}/${privLines.length} Shielded→Shielded stealth transfer(s) confirmed on BSC Mainnet.`,
     });
     return {
       mode: "transfer",
@@ -548,7 +674,7 @@ export async function executeLiveHinkalPayout(args: {
       txHashes,
       recipientCount: privLines.length,
       verifiedComplete: txHashes.length === privLines.length,
-      statusDetail: `Relayed ${txHashes.length}/${privLines.length} private stealth transfer(s).`,
+      statusDetail: `All ${txHashes.length}/${privLines.length} Shielded→Shielded stealth transfer(s) confirmed on BSC Mainnet with zero public recipient addresses exposed.`,
     };
   }
 
@@ -561,7 +687,6 @@ export async function executeLiveHinkalPayout(args: {
   const txCompletionTime = assertValidTxCompletionTime(computeTxCompletionTimestamp(delaySec))!;
   const pollTimeoutSeconds = args.overrides?.pollTimeoutSeconds ?? Math.max(300, delaySec + 300);
   const pollIntervalMs = args.overrides?.pollIntervalMs ?? 4_000;
-  const sleep = args.overrides?.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
 
   args.onProgress?.({
     stage: "broadcasting",

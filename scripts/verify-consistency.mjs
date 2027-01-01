@@ -28,6 +28,7 @@ const IGNORE_DIRS = new Set([
   "secrets",
   "reports",
   ".stryker-tmp",
+  ".work",
 ]);
 
 function walkFiles(dir, out = []) {
@@ -311,31 +312,40 @@ if (readmeVid !== expectedVideoId || webVid !== expectedVideoId || llmsVid !== e
   pass(`YouTube demo video ID aligned (${expectedVideoId} across README.md, verifiedEvidence.ts, and llms.txt)`);
 }
 
-// Verify unified 1,576-leaf full-height root & reportHashes alignment across evidence.json, README, THREAT-MODEL, verifiedEvidence, mainnetProofBundle
-const fullHeightRootHash = "0x1eaa737fa81ff0df6aca3acb2a67a6930955299a242a772208b8a05d858c044b";
+// Verify unified 1,586-leaf full-height root & reportHashes alignment across evidence.json, README, THREAT-MODEL, verifiedEvidence, and all 4 scope bundles
+const fullHeightRootHash = "0x07eaa17ac441afbf32d96525ee1022675a0fcb4154467b12ebcff7275feba179";
 const legacyRootHash = "0x0927888b767711fe268bdbbdb0e824477f56f3d4517b53bc101c436f24f82232";
 const reportHash = "4aed045bc0ee2078fc265342d5a5cb25e7e0915e7af9ce65ec6efba032cf7f1c";
 const waveC2ReportHash = "30302f07552f345e9ca1cf13514641e572a2b04ab2b6890ac3f9ff8dc4d574eb";
+const scopeDReportHash = "1db748fa8e4ccf35d2d3f9313eb34be37ad6e0554dcd665e7a2cab1eebdcc042";
 const rootAlignErrors = [];
-if (!JSON.stringify(evidence).includes(fullHeightRootHash)) rootAlignErrors.push("evidence.json missing 1,576-leaf root");
+if (!JSON.stringify(evidence).includes(fullHeightRootHash)) rootAlignErrors.push("evidence.json missing 1,586-leaf root");
 if (!JSON.stringify(evidence).includes(legacyRootHash)) rootAlignErrors.push("evidence.json missing historical 1,363-leaf root");
 if (!JSON.stringify(evidence).includes(reportHash)) rootAlignErrors.push("evidence.json missing Scope A reportHash");
-if (!readmeText.includes(fullHeightRootHash)) rootAlignErrors.push("README.md missing 1,576-leaf root");
+if (!JSON.stringify(evidence).includes(scopeDReportHash)) rootAlignErrors.push("evidence.json missing Scope D reportHash");
+if (!readmeText.includes(fullHeightRootHash)) rootAlignErrors.push("README.md missing 1,586-leaf root");
 if (!readmeText.includes("4aed045b")) rootAlignErrors.push("README.md missing Scope A reportHash prefix");
-if (!readmeText.includes("30302f07")) rootAlignErrors.push("README.md missing Wave C2 reportHash prefix");
-if (!threatText.includes(fullHeightRootHash)) rootAlignErrors.push("THREAT-MODEL.md missing 1,576-leaf root");
+if (!readmeText.includes("30302f07")) rootAlignErrors.push("README.md missing Scope C reportHash prefix");
+if (!readmeText.includes("1db748fa")) rootAlignErrors.push("README.md missing Scope D reportHash prefix");
+if (!threatText.includes(fullHeightRootHash)) rootAlignErrors.push("THREAT-MODEL.md missing 1,586-leaf root");
 if (!threatText.includes("4aed045b")) rootAlignErrors.push("THREAT-MODEL.md missing Scope A reportHash prefix");
-if (!verifiedEvText.includes(fullHeightRootHash)) rootAlignErrors.push("verifiedEvidence.ts missing 1,576-leaf root");
+if (!threatText.includes("1db748fa")) rootAlignErrors.push("THREAT-MODEL.md missing Scope D reportHash prefix");
+if (!verifiedEvText.includes(fullHeightRootHash)) rootAlignErrors.push("verifiedEvidence.ts missing 1,586-leaf root");
+if (!verifiedEvText.includes(scopeDReportHash)) rootAlignErrors.push("verifiedEvidence.ts missing Scope D reportHash");
 if (!mainnetBundleText.includes(legacyRootHash)) rootAlignErrors.push("mainnetProofBundle.ts missing historical 1,363-leaf root");
 if (!mainnetBundleText.includes(reportHash)) rootAlignErrors.push("mainnetProofBundle.ts missing reportHash");
 const waveC2BundlePath = path.join(ROOT, "apps", "web", "src", "data", "mainnetBatchPrivateRoutingBundle.ts");
 if (!fs.existsSync(waveC2BundlePath) || !fs.readFileSync(waveC2BundlePath, "utf8").includes(waveC2ReportHash)) {
-  rootAlignErrors.push("mainnetBatchPrivateRoutingBundle.ts missing Wave C2 reportHash");
+  rootAlignErrors.push("mainnetBatchPrivateRoutingBundle.ts missing Scope C reportHash");
+}
+const scopeDBundlePath = path.join(ROOT, "apps", "web", "src", "data", "mainnetBrowserShieldedBundle.ts");
+if (!fs.existsSync(scopeDBundlePath) || !fs.readFileSync(scopeDBundlePath, "utf8").includes(scopeDReportHash)) {
+  rootAlignErrors.push("mainnetBrowserShieldedBundle.ts missing Scope D reportHash");
 }
 if (rootAlignErrors.length > 0) {
-  fail("1,576-leaf full-height root & reportHash cross-file alignment", rootAlignErrors.join("; "));
+  fail("1,586-leaf full-height root & reportHash cross-file alignment", rootAlignErrors.join("; "));
 } else {
-  pass("1,576-leaf full-height root & Scope A/C reportHashes aligned across evidence.json, README, THREAT-MODEL, verifiedEvidence & bundles");
+  pass("1,586-leaf full-height root & Scopes A/C/D reportHashes aligned across evidence.json, README, THREAT-MODEL, verifiedEvidence & bundles");
 }
 
 // Verify unified red-team count (23/23: 13 Gate-3 + 2 Gate-5 + 8 Gate-6) and valid firewall rule IDs in README
@@ -394,6 +404,35 @@ if (fs.existsSync(vkFile)) {
       canaries.push({ label: `viewing-keys.${field}`, val: vk[field].toLowerCase().replace(/^0x/i, "") });
     }
   }
+}
+const scopeDPayerFile = path.join(ROOT, "secrets", "scope-d-2027-01-01.json");
+if (fs.existsSync(scopeDPayerFile)) {
+  const rawP = JSON.parse(fs.readFileSync(scopeDPayerFile, "utf8"));
+  if (typeof rawP?.privateKey === "string" && rawP.privateKey.length >= 32) {
+    const bare = rawP.privateKey.trim().replace(/^0x/i, "").toLowerCase();
+    canaries.push({ label: "scope-d-2027-01-01.privateKey", val: bare });
+    canaries.push({ label: "scope-d-2027-01-01.privateKey (dec)", val: BigInt("0x" + bare).toString() });
+  }
+}
+const scopeDWalFile = path.join(ROOT, "secrets", "scope-d-2027-01-01-wal.json");
+if (fs.existsSync(scopeDWalFile)) {
+  const rawW = JSON.parse(fs.readFileSync(scopeDWalFile, "utf8"));
+  if (typeof rawW?.payer?.nullifyingKey === "string" && rawW.payer.nullifyingKey.length >= 20) {
+    const bareNk = rawW.payer.nullifyingKey.trim().replace(/^0x/i, "").toLowerCase();
+    canaries.push({ label: "scope-d-wal.payer.nullifyingKey", val: bareNk });
+  }
+  const cList = Array.isArray(rawW?.contractors) ? rawW.contractors : [];
+  cList.forEach((c, idx) => {
+    for (const field of ["privateKey", "nullifyingKey"]) {
+      if (typeof c?.[field] === "string" && c[field].length >= 20) {
+        const bare = c[field].trim().replace(/^0x/i, "").toLowerCase();
+        canaries.push({ label: `scope-d-wal.contractors[${idx}].${field}`, val: bare });
+        if (field === "privateKey" && /^[0-9a-f]{64}$/.test(bare)) {
+          canaries.push({ label: `scope-d-wal.contractors[${idx}].${field} (dec)`, val: BigInt("0x" + bare).toString() });
+        }
+      }
+    }
+  });
 }
 if (canaries.length > 0) {
   const scanFiles = [...allFiles];

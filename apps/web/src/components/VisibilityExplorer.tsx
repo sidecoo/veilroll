@@ -240,7 +240,7 @@ export function VisibilityExplorer() {
         <p style={{ margin: "0.85rem 0 0", fontSize: "0.82rem", color: "var(--ink-secondary)" }}>
           {MAINNET_EXPOSURE_SLICE.heuristicNote} Full methodology and reproduction scripts are documented in{" "}
           <span className="mono">THREAT-MODEL.md</span> §5. Note also what remains public in Veilroll: the shallow BSC
-          Hinkal pool (1,576 total commitments as of block 142,755,687; ~9.5 leaves/day over the 1,337-leaf baseline) means public
+          Hinkal pool (1,586 total commitments as of block 142,767,641; ~9.5 leaves/day over the 1,337-leaf baseline) means public
           withdrawals and shielding deposits can still be correlated by timing or relayer fee hints; private-to-private transfers
           and fresh single-period wallets reduce that linkage surface.
         </p>

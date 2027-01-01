@@ -164,10 +164,11 @@ export function evaluatePayrollPlan(
     );
   }
 
-  const requiredDeposit = totalLines + estimatedFees + refundReserve;
+  const effectiveRefundReserve = settings.publicRefundToPayer ? refundReserve : 0n;
+  const requiredDeposit = totalLines + estimatedFees + effectiveRefundReserve;
   if (depositAmount > 0n && requiredDeposit > depositAmount) {
     errors.push(
-      `LimitError: deposit (${formatTokenAmount(depositAmount)} USDT) does not cover lines + estimated fees + refund reserve (${formatTokenAmount(requiredDeposit)} USDT)`,
+      `LimitError: deposit (${formatTokenAmount(depositAmount)} USDT) does not cover lines + estimated fees${settings.publicRefundToPayer ? " + refund reserve" : ""} (${formatTokenAmount(requiredDeposit)} USDT)`,
     );
   }
 

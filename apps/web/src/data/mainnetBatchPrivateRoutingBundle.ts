@@ -1,10 +1,10 @@
 import type { AuditBundleV2 } from "@veilroll/core/src/index.js";
 
 /**
- * Flagship Wave C2 BSC Mainnet (chainId 56) 1->3 fresh-payer equal-denomination Batch Private Routing bundle (2026-12-31).
+ * Scope C BSC Mainnet (chainId 56) 1->3 fresh-payer equal-denomination Batch Private Routing bundle (2026-12-31).
  * Built directly from raw BSC RPC receipts (deposit 0x53b8...65a28f at block 142,532,476 + 3 relayed withdrawals at blocks
  * 142,532,605-142,532,612), verified 3/3 BN254 Poseidon4 & 0 wei conservation delta (reportHash 30302f07...74eb), and covered
- * by the full 1,576-leaf dual-RPC Poseidon Merkle root at block 142,755,687 (leaves #1,556-#1,558).
+ * by the unified 1,586-leaf dual-RPC Poseidon Merkle root at block 142,767,641 (leaves #1,556-#1,558).
  */
 export const MAINNET_BATCH_PRIVATE_ROUTING_BUNDLE_2026_12_31: AuditBundleV2 = {
   "schema": "veilroll/v2/audit-bundle",
@@ -393,7 +393,7 @@ export const MAINNET_BATCH_PRIVATE_ROUTING_BUNDLE_2026_12_31: AuditBundleV2 = {
     },
     "reportHash": "30302f07552f345e9ca1cf13514641e572a2b04ab2b6890ac3f9ff8dc4d574eb"
   },
-  "disclosure": "2026-12-31 live BSC Mainnet 1->3 fresh-payer (nonce=0, 0x5Fa0...4FBe) equal-denomination (0.50 USDT x 3) Hinkal Private Routing batch (DepositOnChainUtxos 0x5c67...02B0, scheduleId 559aa239f4219c9a0fe88c6f). Leaves #1,556-#1,558 verified inside the full 1,576-leaf dual-RPC Poseidon Merkle root at block 142,755,687 (0x1eaa737f...044b). All 3 recipient wallets were operator-controlled fresh test wallets whose 1.50 USDT demo principal was subsequently swept back after verification. Note: this Dec 31 batch passed relative 300 instead of a Unix timestamp deadline for txCompletionTime (now fixed with a strict runtime guard >= 1,700,000,000).",
+  "disclosure": "2026-12-31 live BSC Mainnet 1->3 fresh-payer (nonce=0, 0x5Fa0...4FBe) equal-denomination (0.50 USDT x 3) Hinkal Private Routing batch (DepositOnChainUtxos 0x5c67...02B0, scheduleId 559aa239f4219c9a0fe88c6f). Leaves #1,556-#1,558 verified inside the full 1,586-leaf dual-RPC Poseidon Merkle root at block 142,767,641 (0x07eaa17a...a179). All 3 recipient wallets were operator-controlled fresh test wallets whose 1.50 USDT demo principal was subsequently swept back after verification. Note: this Dec 31 batch passed relative 300 instead of a Unix timestamp deadline for txCompletionTime (now fixed with a strict runtime guard >= 1,700,000,000).",
   "auditorAttestation": {
     "fields": {
       "chainId": 56,
@@ -412,9 +412,9 @@ export const MAINNET_BATCH_PRIVATE_ROUTING_BUNDLE_2026_12_31: AuditBundleV2 = {
         "0xd2b9ffcae46ecbb4961de990a143ae4926c3360d557fd2e04b99f6b7ea550fdf"
       ],
       "rootCheckOk": true,
-      "rootCheckBlock": 142755687,
+      "rootCheckBlock": 142767641,
       "hinkalApiCalls": 0
     },
-    "signature": "0xb49a2d8c6f6e24c3369926d23ea8ee84644d6a63a7b3171c3c9f220d5d30e670499b928bc7c8190e2989ecf38063fb698ba458f0927d88a6d86205e5442c6e0d1b"
+    "signature": "0x3e9e3899f3a67b27ae14763e6543861b49431dcf8a6fb557cb4857d50927def44947a872e706436b21be4c35dd6aee1f70ae7c5cf7ce6eb9d480ad0071f909ae1c"
   }
 };

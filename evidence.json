@@ -51,23 +51,30 @@
   {
     "kind": "proof",
     "chain": "bsc",
+    "ref": "apps/web/src/data/mainnetBrowserShieldedBundle.ts",
+    "what": "Default built-in zero-secret AuditBundleV2 (bundleSha256 bc8bf82e4a422f44c1d7b6ae4300032604ceb1737ef6dad00cf9eb1026b2c75f, reportHash 1db748fa8e4ccf35d2d3f9313eb34be37ad6e0554dcd665e7a2cab1eebdcc042) embedding raw 2027-01-01 BSC mainnet Scope D /pay browser-initiated Mode A 1->3 Shielded->Shielded receipts (0xc0473ca6...c7c4d0 deposit -> 125s/+276 blks delay -> 3 x 0.50 USDT stealth transfers, 0 public recipients exposed, 3/3 BN254 Poseidon4 matches, 0 wei conservation delta, unified 1,586-leaf root check at block 142,767,641, self-attested by Veilroll team key 0xebeF1DEF8Bb898f4Ea9bD071Be3a6431b67Aa1c4)",
+    "at": "2027-01-01T14:25:00Z"
+  },
+  {
+    "kind": "proof",
+    "chain": "bsc",
     "ref": "apps/web/src/data/mainnetPrivateRoutingBundle.ts",
-    "what": "Zero-secret AuditBundleV2 (bundleSha256 ccfae8900bbc3ac3bce1b76bc5c3d2ddf7d975466eda1ec1dd8ec4554156e64f, reportHash 956a2008c6555133f98fa169b60deab65522e6680eb523aa6c0fb2d86dbfd208) embedding raw 2026-12-24 BSC mainnet Private Routing (DepositOnChainUtxos) deposit & relayed withdrawal receipts with unified 1,576-leaf root check at block 142,755,687",
-    "at": "2027-01-01T12:58:00Z"
+    "what": "Zero-secret AuditBundleV2 (bundleSha256 ccfae8900bbc3ac3bce1b76bc5c3d2ddf7d975466eda1ec1dd8ec4554156e64f, reportHash 956a2008c6555133f98fa169b60deab65522e6680eb523aa6c0fb2d86dbfd208) embedding raw 2026-12-24 BSC mainnet Private Routing (DepositOnChainUtxos) deposit & relayed withdrawal receipts with unified 1,586-leaf root check at block 142,767,641",
+    "at": "2027-01-01T14:25:00Z"
   },
   {
     "kind": "proof",
     "chain": "bsc",
     "ref": "apps/web/src/data/mainnetBatchPrivateRoutingBundle.ts",
-    "what": "Default built-in zero-secret AuditBundleV2 (bundleSha256 52f5aa0a170e064e298e70ef4b8f0e98db0d7fb65be72d9c495313e7845fc08a, reportHash 30302f07552f345e9ca1cf13514641e572a2b04ab2b6890ac3f9ff8dc4d574eb) embedding raw 2026-12-31 BSC mainnet Wave C2 1->3 fresh-payer batch Private Routing receipts (0x53b83496...65a28f + 3 relayed withdrawals, 3/3 unique BN254 Poseidon4 commitments at leaves #1,556-#1,558, unified 1,576-leaf root check at block 142,755,687, self-attested by Veilroll team key 0xebeF1DEF8Bb898f4Ea9bD071Be3a6431b67Aa1c4)",
-    "at": "2027-01-01T12:58:00Z"
+    "what": "Zero-secret AuditBundleV2 (bundleSha256 52f5aa0a170e064e298e70ef4b8f0e98db0d7fb65be72d9c495313e7845fc08a, reportHash 30302f07552f345e9ca1cf13514641e572a2b04ab2b6890ac3f9ff8dc4d574eb) embedding raw 2026-12-31 BSC mainnet Scope C 1->3 fresh-payer batch Private Routing receipts (0x53b83496...65a28f + 3 relayed withdrawals, 3/3 unique BN254 Poseidon4 commitments at leaves #1,556-#1,558, unified 1,586-leaf root check at block 142,767,641, self-attested by Veilroll team key 0xebeF1DEF8Bb898f4Ea9bD071Be3a6431b67Aa1c4)",
+    "at": "2027-01-01T14:25:00Z"
   },
   {
     "kind": "proof",
     "chain": "bsc",
-    "ref": "packages/audit/test/fixtures/hinkal-commitments-all-1576.json",
-    "what": "Full-height 1,576-leaf BSC mainnet Hinkal Poseidon commitment tree (leaves 0-1,575; 1,337/1,337 identical to RPC archive) matching on-chain getRootHash() 0x1eaa737fa81ff0df6aca3acb2a67a6930955299a242a772208b8a05d858c044b and m_index() - 2^199 = 1,576 on both bsc-rpc.publicnode.com and bsc-dataseed.binance.org at block 142,755,687, covering Scope A (L001 #1,348), Scope B (PR-01 #1,466), and Scope C (Wave C2 #1,556-#1,558)",
-    "at": "2027-01-01T12:56:00Z"
+    "ref": "packages/audit/test/fixtures/hinkal-commitments-all-1586.json",
+    "what": "Full-height 1,586-leaf BSC mainnet Hinkal Poseidon commitment tree (leaves 0-1,585; 1,337/1,337 identical to RPC archive) matching on-chain getRootHash() 0x07eaa17ac441afbf32d96525ee1022675a0fcb4154467b12ebcff7275feba179 and m_index() - 2^199 = 1,586 on both bsc-rpc.publicnode.com and bsc-dataseed.binance.org at block 142,767,641, covering Scope A (L001 #1,348), Scope B (PR-01 #1,466), Scope C (Batch PR #1,556-#1,558), and Scope D (/pay Browser Mode A #1,576, #1,578, #1,580, #1,582)",
+    "at": "2027-01-01T14:25:00Z"
   },
   {
     "kind": "proof",
@@ -115,29 +122,29 @@
     "kind": "test",
     "chain": "bsc",
     "ref": "packages/audit/test/reconcile.test.ts",
-    "what": "@veilroll/audit Vitest suite: 182/182 tests passing across 13 files (reconciliation, closed-loop parentLineId split-leg reconciliation, Hinkal Private Routing depositAndWithdraw / DepositOnChainUtxos live 2026-12-24 1->1 & 2026-12-31 1->3 fresh-payer batch BSC mainnet receipt reconciliation with 100% Poseidon4 match & foreign-funder fail-closed checks, all red-team regressions, zero-Hinkal-call & CLI canary redaction isolation, RFC 4180 CSV + fast-check properties, 1,337-leaf & unified 1,576-leaf Merkle root parity covering Scopes A-C, real BSC tx parsing)",
-    "at": "2027-01-01T13:10:00Z"
+    "what": "@veilroll/audit Vitest suite: 182/182 tests passing across 13 files (reconciliation, closed-loop parentLineId split-leg reconciliation, Hinkal Private Routing depositAndWithdraw / DepositOnChainUtxos live 2026-12-24 1->1 & 2026-12-31 1->3 fresh-payer batch BSC mainnet receipt reconciliation with 100% Poseidon4 match & foreign-funder fail-closed checks, all red-team regressions, zero-Hinkal-call & CLI canary redaction isolation, RFC 4180 CSV + fast-check properties, 1,337-leaf & unified 1,586-leaf Merkle root parity covering Scopes A-D, real BSC tx parsing)",
+    "at": "2027-01-01T15:55:00Z"
   },
   {
     "kind": "test",
     "chain": "bsc",
     "ref": "packages/runner/test/runner.test.ts",
     "what": "@veilroll/runner Vitest suite: 50/50 tests passing across 4 files (exclusive O_CREAT|O_EXCL lockfile, verified-tx crash recovery, strict Private Routing Unix txCompletionTime deadline guard rejecting relative delays like 300 + checkScheduledStatus polling + deposit_failed handling + scheduled journal persistence + pure-PR skip of redundant deposit/refund + ERC-20 Transfer verification, run-v6-batch-pr.ts mandatory --recipients / nonce===0 / 1->3 standard equal-denomination --quote & merged-withdrawal evidence dedupe / fsync WAL + --resume verification, dual-armed gate, cumulative totalMax & 6-UTXO caps, fsync schema-validated journal)",
-    "at": "2027-01-01T13:10:00Z"
+    "at": "2027-01-01T15:55:00Z"
   },
   {
     "kind": "test",
     "chain": "bsc",
     "ref": "packages/mcp/test/mcp.test.ts",
     "what": "@veilroll/mcp Vitest suite: 7/7 tests passing (5 zero-secret content-only offline MCP tools incl. @hinkal/mcp@0.0.8 Policy Guard Bridge and 2026-12-30 Sigstore/Corporate Delegation verifier, hard key/mnemonic rejection, strict untrusted_text prompt-injection quarantine, esbuild dependency-graph isolation, runtime network-block test)",
-    "at": "2027-01-01T13:10:00Z"
+    "at": "2027-01-01T15:55:00Z"
   },
   {
     "kind": "test",
     "chain": "bsc",
     "ref": "apps/web/src/__tests__/app.test.tsx",
-    "what": "@veilroll/web Vitest suite: 32/32 tests passing (Executive Overview 3-perspective switcher, Hero live BSC mainnet receipt verifier PASS + Tamper 1 wei -> FAIL, live 2026-12-31 1->3 fresh-payer equal-denomination batch Private Routing proof table & 5 enterprise payroll security benchmarks, Request Shielded Payment #invoice= link with SHA-256 integrity/typo checksum + per-invoice salt + local ISO 18004 SVG QR + /pay auto-import & duplicate-address conflict alert, Live /pay Console with clean runnable 1->3 default + 2^199 m_index() leaf decoder + Unix txCompletionTime deadline + mixed-manifest & placeholder guards + polling/timeout/resume + ERC-20 receipt checks, dynamic upstream Layer-4 Enclave rotation verification, Wave C2 1->3 default Auditor preset + 12/18 & 12/24 bundles with 6 tamper attacks + unified 1,576-leaf Merkle root + BN254 Trust Boundary panel, standalone air-gapped /offline.html app with connect-src none & single-file Verified Audit Proof JSON / HTML export, split CSP _headers check, real L001 v1 & v2 slips, local EIP-191 signing, zero duplicate crypto / zero CDNs)",
-    "at": "2027-01-01T13:10:00Z"
+    "what": "@veilroll/web Vitest suite: 35/35 tests passing (Executive Overview 3-perspective switcher, Hero live BSC mainnet receipt verifier on Scope D /pay Browser Mode A 1->3 PASS + Tamper 1 wei -> FAIL, flagship Scope D & Scope C proof tables & 5 enterprise payroll security benchmarks, Request Shielded Payment #invoice= link with SHA-256 integrity/typo checksum + per-invoice salt + local ISO 18004 SVG QR + /pay auto-import & duplicate-address conflict alert, Live /pay Console with clean runnable 1->3 default + 2^199 m_index() leaf decoder + Unix txCompletionTime deadline + mixed-manifest & placeholder guards + deposit/sequential transfer Merkle sync + polling/timeout/resume + ERC-20 receipt checks, dynamic upstream Layer-4 Enclave rotation verification, Scope D default Auditor preset + Scope A/B/C bundles with all 6 tamper attacks + unified 1,586-leaf Merkle root + BN254 Trust Boundary panel, standalone air-gapped /offline.html app with connect-src none & single-file Verified Audit Proof JSON / HTML export, split CSP _headers check, real L001 v1 & v2 slips, local EIP-191 signing, zero duplicate crypto / zero CDNs)",
+    "at": "2027-01-01T15:55:00Z"
   },
   {
     "kind": "audit",
@@ -297,8 +304,8 @@
     "kind": "audit",
     "chain": "bsc",
     "ref": ".github/workflows/ci.yml",
-    "what": "GitHub Actions CI pipeline running typecheck, all 296 tests across 5 packages, static multi-entry web build (incl. /llms.txt), and verify-consistency.mjs on Node 22",
-    "at": "2027-01-01T13:10:00Z"
+    "what": "GitHub Actions CI pipeline running typecheck, all 299 tests across 5 packages, static multi-entry web build (incl. /llms.txt), and verify-consistency.mjs on Node 22",
+    "at": "2027-01-01T15:55:00Z"
   },
   {
     "kind": "tx",
@@ -334,5 +341,61 @@
     "ref": "packages/audit/test/fixtures/private-routing-batch-2026-12-31.json",
     "what": "Raw BSC mainnet RPC receipts & blocks for live Veilroll v6 fresh-payer 3-recipient batch Private Routing (0x53b83496... -> 3 verified ERC-20 withdrawal transfers, 100% Poseidon4 UTXO match)",
     "at": "2026-12-31T09:05:58.716Z"
+  },
+  {
+    "kind": "tx",
+    "chain": "bsc",
+    "ref": "0xc0473ca6093af84d3cf27d589ad9f4839c5f0af98b4628c31d112c5f28c7c4d0",
+    "what": "Live Veilroll Scope D /pay browser-initiated Shield Deposit: 1.60 USDT shielded directly from https://veilroll.sidecoo.com/pay (local Groth16 WebWorker) by fresh nonce=0 payer 0xb8af...3Eb9 at block 142,764,367 (leaf #1,576, commitment 0x1b90ce45...bbcd)",
+    "at": "2027-01-01T14:04:52Z"
+  },
+  {
+    "kind": "tx",
+    "chain": "bsc",
+    "ref": "0x46825d51a60a5591a5f1eed9e8c28b7c2085032021cd7692ab432a37b6db9b9d",
+    "what": "Live Veilroll Scope D /pay browser-initiated Mode A Shielded->Shielded transfer #1 (SD-01): 0.50 USDT + 0.022690250936558248 USDT fee to stealth 0x2fb5b574...4d5a45 at block 142,764,643 (+125s / +276 blks self-controlled delay after deposit; leaf #1,578, Poseidon4 0x1bc903a8...1fe5 matched 1/1, 0 public recipients exposed)",
+    "at": "2027-01-01T14:06:57Z"
+  },
+  {
+    "kind": "tx",
+    "chain": "bsc",
+    "ref": "0x0f791d2e798c2c1179884ac277b4d20929b303bc678895f20d6d8fafbcbe2ff9",
+    "what": "Live Veilroll Scope D /pay browser-initiated Mode A Shielded->Shielded transfer #2 (SD-02): 0.50 USDT + 0.022690250936558248 USDT fee to stealth 0x2e9fccc2...03276b at block 142,764,700 (leaf #1,580, Poseidon4 0x14322f80...51fc matched 1/1, 0 public recipients exposed)",
+    "at": "2027-01-01T14:07:22Z"
+  },
+  {
+    "kind": "tx",
+    "chain": "bsc",
+    "ref": "0x30343b13c71d0dacbf1919cc4469fbde91c72536beaf56d821dc7028650693a8",
+    "what": "Live Veilroll Scope D /pay browser-initiated Mode A Shielded->Shielded transfer #3 (SD-03): 0.50 USDT + 0.022690250936558248 USDT fee to stealth 0x12fcfeb8...1815de at block 142,764,870 (leaf #1,582, Poseidon4 0x088d422d...46e6 matched 1/1, 0 public recipients exposed, 0 wei conservation delta)",
+    "at": "2027-01-01T14:08:39Z"
+  },
+  {
+    "kind": "tx",
+    "chain": "bsc",
+    "ref": "0x9d00cd0621fb60f7bf631967068f3911dbc4cbf082db2bc2de5079ff3db73016",
+    "what": "Live Veilroll Scope D staggered contractor self-withdrawal #1 (SD-01): 0.475370485923939302 USDT net + 0.021441087861250849 USDT relayer fee at block 142,765,940 (leaf #1,583; demo principal returned to 0xb892...2939)",
+    "at": "2027-01-01T14:16:42Z"
+  },
+  {
+    "kind": "tx",
+    "chain": "bsc",
+    "ref": "0x4012e8e75b4f87c9cfeb6f59d638b99e03a3c5176b19eeb3302e72f3bad6f377",
+    "what": "Live Veilroll Scope D staggered contractor self-withdrawal #2 (SD-02): 0.475370485923939302 USDT net + 0.021441087861250849 USDT relayer fee at block 142,766,154 (+96s stagger after SD-01, leaf #1,584)",
+    "at": "2027-01-01T14:18:18Z"
+  },
+  {
+    "kind": "tx",
+    "chain": "bsc",
+    "ref": "0xd0cf6e5eda7265ade118f011c78a0638b5afe6f635652e32a0360779f471dd6d",
+    "what": "Live Veilroll Scope D staggered contractor self-withdrawal #3 (SD-03): 0.475370485923939302 USDT net + 0.021441087861250849 USDT relayer fee at block 142,766,528 (+168s stagger after SD-02, leaf #1,585)",
+    "at": "2027-01-01T14:21:06Z"
+  },
+  {
+    "kind": "proof",
+    "chain": "bsc",
+    "ref": "packages/audit/test/fixtures/browser-shielded-mode-a-2027-01-01.json",
+    "what": "Zero-secret Scope D AuditBundleV2 raw BSC mainnet RPC receipts & signed offline reconciliation report (status PASS, warnings [], difference 0 wei, 3/3 BN254 Poseidon4 stealth matches, reportHash 1db748fa8e4ccf35d2d3f9313eb34be37ad6e0554dcd665e7a2cab1eebdcc042, unified 1,586-leaf root check at block 142,767,641)",
+    "at": "2027-01-01T14:25:00Z"
   }
 ]

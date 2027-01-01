@@ -40,6 +40,7 @@ import {
 import { MAINNET_AUDIT_BUNDLE_2026_12_18 } from "../data/mainnetProofBundle";
 import {
   LIVE_BATCH_PRIVATE_ROUTING_PROOF,
+  LIVE_BROWSER_SHIELDED_PROOF,
   LIVE_MAINNET_PROOF,
   LIVE_PRIVATE_ROUTING_PROOF,
 } from "../data/verifiedEvidence";
@@ -453,23 +454,55 @@ export function PayrollPlanner({ invoiceFocusTrigger }: { invoiceFocusTrigger?: 
               <option value="transfer">Private Stealth Transfer (Shielded → Shielded)</option>
             </select>
           </div>
-          <div className="field">
-            <label htmlFor="live-pr-delay">Private Routing Completion Deadline Window (txCompletionTime)</label>
-            <span className="field-hint">
-              Sent as Unix timestamp (now + window); completion deadline only, not a minimum wait time
-            </span>
-            <select
-              id="live-pr-delay"
-              value={liveDelaySec}
-              onChange={(e) => setLiveDelaySec(Number(e.target.value))}
-            >
-              {LIVE_PR_DELAY_OPTIONS.map((o) => (
-                <option key={o.seconds} value={o.seconds}>
-                  {o.label} (+{o.seconds}s Unix deadline)
-                </option>
-              ))}
-            </select>
-          </div>
+          {liveMode === "deposit" ? (
+            <div className="field">
+              <label htmlFor="live-deposit-amt">Shield Deposit Amount (USDT)</label>
+              <span className="field-hint">
+                Amount to shield from wallet into Hinkal pool (synced with Budget Limits below)
+              </span>
+              <input
+                id="live-deposit-amt"
+                data-testid="live-deposit-amount-input"
+                type="text"
+                inputMode="decimal"
+                value={settings.depositUsdt}
+                onChange={(e) => update("depositUsdt", e.target.value)}
+              />
+            </div>
+          ) : liveMode === "transfer" ? (
+            <div className="field">
+              <label htmlFor="live-transfer-summary">Shielded → Shielded Mode A Execution</label>
+              <span className="field-hint">
+                Local Groth16 proofs in browser WebWorker; confirms &amp; syncs Merkle tree between sequential legs (0 public
+                recipients exposed on BscScan)
+              </span>
+              <input
+                id="live-transfer-summary"
+                data-testid="live-transfer-summary-input"
+                type="text"
+                readOnly
+                value={`${plan.lines.filter((l) => l.method === "private").length} private leg(s) · ${formatTokenAmount(plan.totalLines)} USDT total`}
+              />
+            </div>
+          ) : (
+            <div className="field">
+              <label htmlFor="live-pr-delay">Private Routing Completion Deadline Window (txCompletionTime)</label>
+              <span className="field-hint">
+                Sent as Unix timestamp (now + window); completion deadline only, not a minimum wait time
+              </span>
+              <select
+                id="live-pr-delay"
+                value={liveDelaySec}
+                onChange={(e) => setLiveDelaySec(Number(e.target.value))}
+              >
+                {LIVE_PR_DELAY_OPTIONS.map((o) => (
+                  <option key={o.seconds} value={o.seconds}>
+                    {o.label} (+{o.seconds}s Unix deadline)
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
         <div className="control-bar" style={{ marginBlockEnd: "0.85rem" }}>
@@ -551,7 +584,12 @@ export function PayrollPlanner({ invoiceFocusTrigger }: { invoiceFocusTrigger?: 
         )}
 
         {liveProgress && (
-          <div className="notice notice-warn" role="status" style={{ marginBlockEnd: "0.75rem" }}>
+          <div
+            className="notice notice-warn"
+            role="status"
+            data-testid="live-progress-banner"
+            style={{ marginBlockEnd: "0.75rem" }}
+          >
             <strong>[{liveProgress.stage.toUpperCase()}]</strong> {liveProgress.message}
           </div>
         )}
@@ -624,11 +662,24 @@ export function PayrollPlanner({ invoiceFocusTrigger }: { invoiceFocusTrigger?: 
         )}
 
         <div className="notice notice-pass" data-testid="mainnet-proof-completed-banner">
-          <strong>Completed BSC Mainnet Proofs (10 Real Txs · 4 Payment Paths):</strong>{" "}
+          <strong>Completed BSC Mainnet Proofs (17 Real Txs · 4 Payment Paths):</strong>{" "}
           <span className="stamp stamp-pass" style={{ marginInline: "0.35rem" }}>
             {LIVE_MAINNET_PROOF.status}
           </span>{" "}
-          <strong>(1) 2026-12-31 1→3 Batch Private Routing</strong> ({LIVE_BATCH_PRIVATE_ROUTING_PROOF.equalDenominationLabel},
+          <strong>(1) Scope D · 2027-01-01 /pay Browser Mode A 1→3 Shielded→Shielded</strong> (
+          {LIVE_BROWSER_SHIELDED_PROOF.equalDenominationLabel}, fresh <span className="mono">nonce=0</span> payer{" "}
+          <span className="mono">0xb8af…3Eb9</span>,{" "}
+          <a
+            href={`https://bscscan.com/tx/${LIVE_BROWSER_SHIELDED_PROOF.depositTxHash}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mono"
+          >
+            0xc047…c4d0 ↗
+          </a>{" "}
+          → 125s / +276 blks delay → 3 stealth transfers with 0 public recipients exposed + 3 staggered contractor withdrawals,
+          3/3 Poseidon4 matched, 0 wei delta) +{" "}
+          <strong>(2) Scope C · 2026-12-31 1→3 Batch Private Routing</strong> ({LIVE_BATCH_PRIVATE_ROUTING_PROOF.equalDenominationLabel},
           fresh <span className="mono">nonce=0</span> payer <span className="mono">0x5Fa0…4FBe</span>,{" "}
           <a
             href={`https://bscscan.com/tx/${LIVE_BATCH_PRIVATE_ROUTING_PROOF.depositTxHash}`}
@@ -639,12 +690,10 @@ export function PayrollPlanner({ invoiceFocusTrigger }: { invoiceFocusTrigger?: 
             0x53b8…a28f ↗
           </a>{" "}
           → 3 relayed payouts, 3/3 Poseidon4 matched, 0 wei delta) +{" "}
-          <strong>(2) 2026-12-18 4-Tx Shielded Payroll</strong> (local Groth16{" "}
-          <span className="mono">generateProofRemotely: false</span>,{" "}
+          <strong>(3) Scope A · 2026-12-18 4-Tx Shielded Payroll</strong> (local Groth16,{" "}
           {LIVE_MAINNET_PROOF.rootCheckLeaves.toLocaleString()}-leaf root matched at block{" "}
           {LIVE_MAINNET_PROOF.rootCheckBlock.toLocaleString()}, 0 wei delta) +{" "}
-          <strong>(3) 2026-12-24 2-Tx PR-01</strong> (<span className="mono">DepositOnChainUtxos</span> + relayer payout,{" "}
-          {LIVE_PRIVATE_ROUTING_PROOF.totalNetFeeUsd} net fee, 0 wei delta, separate audit scope).
+          <strong>(4) Scope B · 2026-12-24 2-Tx PR-01</strong> ({LIVE_PRIVATE_ROUTING_PROOF.totalNetFeeUsd} net fee, 0 wei delta).
         </div>
       </section>
 

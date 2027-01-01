@@ -46,6 +46,7 @@ import {
   verifyEnclaveAttestation,
 } from "@veilroll/core/src/index.js";
 import { MAINNET_AUDIT_BUNDLE_2026_12_18 } from "../data/mainnetProofBundle";
+import { MAINNET_BROWSER_SHIELDED_BUNDLE_2027_01_01 } from "../data/mainnetBrowserShieldedBundle";
 import { MAINNET_BATCH_PRIVATE_ROUTING_BUNDLE_2026_12_31 } from "../data/mainnetBatchPrivateRoutingBundle";
 import { MAINNET_PRIVATE_ROUTING_BUNDLE_2026_12_24 } from "../data/mainnetPrivateRoutingBundle";
 import {
@@ -99,7 +100,45 @@ describe("Real BSC Mainnet Bundles (12/18 Payroll + 12/24 Private Routing) & Tam
     expect(res.tier3ViewingKeyBoundary.cliWarnings).toEqual([]);
   });
 
-  it("verifies authentic 2026-12-31 Wave C2 1->3 Batch PR bundle (default Auditor preset) with 3/3 distinct Poseidon4 commitments and full 1,576-leaf root check", () => {
+  it("verifies authentic 2027-01-01 Scope D /pay Browser Mode A 1->3 bundle (default Auditor preset) with 3/3 stealth Poseidon4 commitments, unified 1,586-leaf root check, and all 6 tamper attacks failing closed", () => {
+    const res = verifyAuditBundle(MAINNET_BROWSER_SHIELDED_BUNDLE_2027_01_01, "built-in-mainnet-proof");
+    expect(res.tier1BrowserCrypto.ok).toBe(true);
+    expect(res.tier1BrowserCrypto.envelopeOk).toBe(true);
+    expect(res.tier1BrowserCrypto.lines).toHaveLength(3);
+    expect(res.tier1BrowserCrypto.lines.every((l) => l.verifiedInRawReceipt)).toBe(true);
+    const uniqueCommits = new Set(res.tier1BrowserCrypto.lines.map((l) => l.poseidonCheck?.receiptCommitment));
+    expect(uniqueCommits.size).toBe(3);
+    expect(res.tier1BrowserCrypto.lines.every((l) => l.poseidonCheck?.matched)).toBe(true);
+    expect(res.tier1BrowserCrypto.observedTotals[0]!.refundsToPayer).toBe(0n);
+    expect(res.tier2ChainAnchors.anchors).toHaveLength(4);
+    expect(res.tier3ViewingKeyBoundary.status).toBe("ATTESTED_BY_CLI_AUDITOR");
+    expect(res.tier3ViewingKeyBoundary.rootCheckOk).toBe(true);
+    expect(res.tier3ViewingKeyBoundary.rootCheckBlock).toBe(142_767_641);
+    expect(res.tier3ViewingKeyBoundary.cliWarnings).toEqual([]);
+
+    // All 6 real-mainnet tamper attacks on Scope D must fail closed
+    const scopeDCheats: { id: CheatId; tier: "tier1" | "tier3" }[] = [
+      { id: "missing_payout", tier: "tier1" },
+      { id: "tampered_amount", tier: "tier1" },
+      { id: "swapped_private_recipient", tier: "tier1" },
+      { id: "unlisted_outflow", tier: "tier1" },
+      { id: "forged_attestation", tier: "tier3" },
+      { id: "legacy_note_double_spend", tier: "tier1" },
+    ];
+    for (const tc of scopeDCheats) {
+      const mutated = applyMainnetBundleCheat(MAINNET_BROWSER_SHIELDED_BUNDLE_2027_01_01, tc.id);
+      const r = verifyAuditBundle(mutated, "third-party-imported");
+      if (tc.tier === "tier1") {
+        expect(r.tier1BrowserCrypto.ok, tc.id).toBe(false);
+        expect(r.tier1BrowserCrypto.problems.length, tc.id).toBeGreaterThan(0);
+      } else {
+        expect(r.tier3ViewingKeyBoundary.status, tc.id).toBe("ATTESTATION_INVALID");
+        expect(r.tier3ViewingKeyBoundary.rootCheckOk, tc.id).toBeNull();
+      }
+    }
+  });
+
+  it("verifies authentic 2026-12-31 Scope C 1->3 Batch PR bundle with 3/3 distinct Poseidon4 commitments and unified 1,586-leaf root check", () => {
     const res = verifyAuditBundle(MAINNET_BATCH_PRIVATE_ROUTING_BUNDLE_2026_12_31, "built-in-mainnet-proof");
     expect(res.tier1BrowserCrypto.ok).toBe(true);
     expect(res.tier1BrowserCrypto.envelopeOk).toBe(true);
@@ -111,7 +150,7 @@ describe("Real BSC Mainnet Bundles (12/18 Payroll + 12/24 Private Routing) & Tam
     expect(res.tier2ChainAnchors.anchors).toHaveLength(4);
     expect(res.tier3ViewingKeyBoundary.status).toBe("ATTESTED_BY_CLI_AUDITOR");
     expect(res.tier3ViewingKeyBoundary.rootCheckOk).toBe(true);
-    expect(res.tier3ViewingKeyBoundary.rootCheckBlock).toBe(142_755_687);
+    expect(res.tier3ViewingKeyBoundary.rootCheckBlock).toBe(142_767_641);
     expect(res.tier3ViewingKeyBoundary.cliWarnings).toEqual([]);
 
     // 1-wei tamper on PRB-01 MUST fail Tier 1 immediately
@@ -121,7 +160,7 @@ describe("Real BSC Mainnet Bundles (12/18 Payroll + 12/24 Private Routing) & Tam
     expect(tamperedRes.tier1BrowserCrypto.problems.join(" ")).toMatch(/AMOUNT_MISMATCH|root/);
   });
 
-  it("verifies authentic 2026-12-24 Private Routing PR-01 2-tx bundle with DepositOnChainUtxos Poseidon4 1/1 match and unified 1,576-leaf root check", () => {
+  it("verifies authentic 2026-12-24 Private Routing PR-01 2-tx bundle with DepositOnChainUtxos Poseidon4 1/1 match and unified 1,586-leaf root check", () => {
     const res = verifyAuditBundle(MAINNET_PRIVATE_ROUTING_BUNDLE_2026_12_24, "built-in-mainnet-proof");
     expect(res.tier1BrowserCrypto.ok).toBe(true);
     expect(res.tier1BrowserCrypto.lines).toHaveLength(1);
@@ -134,7 +173,7 @@ describe("Real BSC Mainnet Bundles (12/18 Payroll + 12/24 Private Routing) & Tam
     expect(res.tier2ChainAnchors.anchors).toHaveLength(2);
     expect(res.tier3ViewingKeyBoundary.status).toBe("ATTESTED_BY_CLI_AUDITOR");
     expect(res.tier3ViewingKeyBoundary.rootCheckOk).toBe(true);
-    expect(res.tier3ViewingKeyBoundary.rootCheckBlock).toBe(142_755_687);
+    expect(res.tier3ViewingKeyBoundary.rootCheckBlock).toBe(142_767_641);
     expect(res.tier3ViewingKeyBoundary.cliWarnings).toEqual([]);
 
     // Stripping PR-01 withdrawal Transfer log must fail Tier 1
@@ -183,16 +222,17 @@ describe("Merkle Root Evidence & Poseidon Tree Alignment", () => {
     expect(computePoseidonMerkleRoot([5n])).toBe(5n);
   });
 
-  it("aligns unified 1,576-leaf BSC mainnet Merkle root (padded 64 hex) across both public RPC endpoints covering Scopes A-C", () => {
-    expect(MERKLE_ROOT_PROOF.totalLeaves).toBe(1576);
-    expect(MERKLE_ROOT_PROOF.blockNumber).toBe(142_755_687);
+  it("aligns unified 1,586-leaf BSC mainnet Merkle root (padded 64 hex) across both public RPC endpoints covering Scopes A-D", () => {
+    expect(MERKLE_ROOT_PROOF.totalLeaves).toBe(1586);
+    expect(MERKLE_ROOT_PROOF.blockNumber).toBe(142_767_641);
     expect(MERKLE_ROOT_PROOF.computedRoot).toMatch(/^0x[0-9a-f]{64}$/);
     expect(MERKLE_ROOT_PROOF.computedRoot).toBe(
-      "0x1eaa737fa81ff0df6aca3acb2a67a6930955299a242a772208b8a05d858c044b",
+      "0x07eaa17ac441afbf32d96525ee1022675a0fcb4154467b12ebcff7275feba179",
     );
     expect(MERKLE_ROOT_PROOF.scopeLeafIndices.scopeA_L001).toBe(1348);
     expect(MERKLE_ROOT_PROOF.scopeLeafIndices.scopeB_PR01).toBe(1466);
     expect(MERKLE_ROOT_PROOF.scopeLeafIndices.scopeC_BatchLegs).toEqual([1556, 1557, 1558]);
+    expect(MERKLE_ROOT_PROOF.scopeLeafIndices.scopeD_BrowserModeA).toEqual([1576, 1578, 1580, 1582]);
     expect(MERKLE_ROOT_PROOF.earlier1363Snapshot.root).toBe(
       "0x0927888b767711fe268bdbbdb0e824477f56f3d4517b53bc101c436f24f82232",
     );
@@ -200,7 +240,7 @@ describe("Merkle Root Evidence & Poseidon Tree Alignment", () => {
     expect(MERKLE_ROOT_PROOF.endpoints).toHaveLength(2);
     for (const ep of MERKLE_ROOT_PROOF.endpoints) {
       expect(ep.onChainRoot).toBe(MERKLE_ROOT_PROOF.computedRoot);
-      expect(ep.mIndexLeaves).toBe(1576);
+      expect(ep.mIndexLeaves).toBe(1586);
       expect(ep.match).toBe(true);
     }
     expect(MERKLE_ROOT_PROOF.pinnedSnapshot1337.leaves).toBe(1337);
@@ -265,8 +305,8 @@ describe("v6 Executive Overview, Dual-Boundary Pay Console, Offline App & 5-Tab 
     fireEvent.click(screen.getByTestId("perspective-accountant"));
     expect(screen.getByTestId("perspective-badge")).toHaveTextContent(/0 WEI CONSERVATION DELTA/i);
 
-    // 4 Hinkal payment paths strip covering all 10 real mainnet txs
-    expect(screen.getByTestId("hero-live-patterns-badge")).toHaveTextContent(/4 PAYMENT PATHS LIVE · 10 MAINNET TXS/i);
+    // 4 Hinkal payment paths strip covering all 17 real mainnet txs
+    expect(screen.getByTestId("hero-live-patterns-badge")).toHaveTextContent(/4 PAYMENT PATHS LIVE · 17 MAINNET TXS/i);
     const prCard = screen.getByTestId("hinkal-pattern-public-to-public");
     expect(prCard.innerHTML).toContain("0x53b834964821193b9f96e063734d986c8b270790ad4b0273e6c598f68065a28f");
     expect(prCard.innerHTML).toContain("0x5cdbbe5dd5220e93a822c34b3dae8e0b9f7fb47d751a68ea2f157feab11c609c");
@@ -354,13 +394,13 @@ describe("v6 Executive Overview, Dual-Boundary Pay Console, Offline App & 5-Tab 
     cleanup();
   });
 
-  it("renders standalone Air-Gapped /offline.html app strictly without live network controls, loading Wave C2 by default with BN254 trust boundary", () => {
+  it("renders standalone Air-Gapped /offline.html app strictly without live network controls, loading Scope D by default with BN254 trust boundary", () => {
     render(<OfflineApp />);
     expect(screen.getByTestId("offline-mode-subtitle")).toHaveTextContent(/This audit page works offline/i);
     expect(screen.getByTestId("offline-csp-badge")).toHaveTextContent(/CONNECT-SRC 'NONE'/i);
     expect(screen.queryByTestId("verify-live-enclave-btn")).not.toBeInTheDocument();
     expect(screen.getByTestId("tier1-status")).toHaveTextContent(/BROWSER CRYPTO VERIFIED/i);
-    expect(screen.getByTestId("mode-batch-pr-bundle")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("mode-browser-shielded-bundle")).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("bn254-trust-boundary-panel")).toHaveTextContent(
       /without relying on Groth16 soundness\. Hinkal's pool solvency still does\./i,
     );
@@ -516,9 +556,9 @@ describe("Security, Dual-Boundary CSP, Zero-CDN & Evidence Integrity", () => {
 });
 
 describe("/pay Live Client Guards, Polling/Resume & Dynamic Layer-4 Enclave Rotation", () => {
-  it("decodes real BSC mainnet m_index() (2^199 + N) to exact leaf count 1,576 instead of quintillions", () => {
-    const realMainnetRawMIndex = 803469022129495137770981046170581301261101496891396417652264n;
-    expect(decodeHinkalLeafCount(realMainnetRawMIndex)).toBe(1576);
+  it("decodes real BSC mainnet m_index() (2^199 + N) to exact leaf count 1,586 instead of quintillions", () => {
+    const realMainnetRawMIndex = HINKAL_TREE_OFFSET + 1586n;
+    expect(decodeHinkalLeafCount(realMainnetRawMIndex)).toBe(1586);
     expect(decodeHinkalLeafCount(HINKAL_TREE_OFFSET)).toBe(0);
     expect(decodeHinkalLeafCount(HINKAL_TREE_OFFSET + 1363n)).toBe(1363);
   });
@@ -662,6 +702,69 @@ describe("/pay Live Client Guards, Polling/Resume & Dynamic Layer-4 Enclave Rota
       }),
     ).rejects.toThrow(/deposit_failed/);
     clearSavedPendingSchedule();
+  });
+
+  it("executeLiveHinkalPayout confirms mode='deposit' and sequentially confirms + syncs resetMerkle([56]) between mode='transfer' legs", async () => {
+    const csv = [
+      "seq,lineId,payee,method,address,token,amount,memo,salt",
+      `1,SD-1,C1,private,"${PRIVATE_ADDR_1}",${USDT_BSC},0.50,mode-a,0x${"11".repeat(32)}`,
+      `2,SD-2,C2,private,"0x07c1e5b28f3a94d6028e1c4b7a9d3f5e61b2c3d4e5f60718293a4b5c6d7e8f90,2184930219,3847561920,5829103847,6910293847,0x9f8e7d6c5b4a39281706f5e4d3c2b1a0ffeeddccbbaa99887766554433221100",${USDT_BSC},0.50,mode-a,0x${"22".repeat(32)}`,
+    ].join("\n");
+    const privLines = parseManifestCsv(csv, { [USDT_BSC]: 18 });
+    const confirmedHashes: string[] = [];
+    const resetCalls: (number[] | undefined)[] = [];
+
+    const depOut = await executeLiveHinkalPayout({
+      mode: "deposit",
+      lines: privLines,
+      depositAmountWei: 1_600_000_000_000_000_000n,
+      overrides: {
+        connectWallet: async () => ({ provider: null, address: "0x1111111111111111111111111111111111111111", chainId: 56 }),
+        createHinkal: async () => ({
+          deposit: async () => ({ hash: "0x" + "aa".repeat(32) }),
+          transfer: async () => "0x",
+          depositAndWithdraw: async () => ({}),
+          checkSendTransactionStatus: async () => ({}),
+        }),
+        waitForTxConfirmed: async (h) => {
+          confirmedHashes.push(h);
+          return { blockNumber: 142_764_367 };
+        },
+      },
+    });
+    expect(depOut.verifiedComplete).toBe(true);
+    expect(depOut.depositTxHash).toBe("0x" + "aa".repeat(32));
+    expect(confirmedHashes).toEqual(["0x" + "aa".repeat(32)]);
+
+    let leg = 0;
+    const txOut = await executeLiveHinkalPayout({
+      mode: "transfer",
+      lines: privLines,
+      overrides: {
+        connectWallet: async () => ({ provider: null, address: "0x1111111111111111111111111111111111111111", chainId: 56 }),
+        createHinkal: async () => ({
+          deposit: async () => "0x",
+          transfer: async () => {
+            leg++;
+            return { hash: "0x" + (leg === 1 ? "bb" : "cc").repeat(32) };
+          },
+          depositAndWithdraw: async () => ({}),
+          checkSendTransactionStatus: async () => ({}),
+          resetMerkle: async (chains) => {
+            resetCalls.push(chains);
+          },
+        }),
+        waitForTxConfirmed: async (h) => {
+          confirmedHashes.push(h);
+          return { blockNumber: 142_764_643 + leg };
+        },
+        transferSyncDelayMs: 0,
+        sleep: async () => {},
+      },
+    });
+    expect(txOut.verifiedComplete).toBe(true);
+    expect(txOut.txHashes).toEqual(["0x" + "bb".repeat(32), "0x" + "cc".repeat(32)]);
+    expect(resetCalls).toEqual([[56]]);
   });
 
   it("fetchAndVerifyLiveEnclaveAttestation cross-checks dynamic upstream Sigstore and degrades gracefully if upstream rotated while offline", async () => {
@@ -868,7 +971,7 @@ describe("Contractor Invoice Links, Local ISO 18004 SVG QR, 5 Security Benchmark
     render(<App />);
     expect(screen.getByTestId("security-benchmarks-table")).toBeInTheDocument();
     expect(screen.getByTestId("benchmark-row-zero-custody")).toHaveTextContent(/0 POST requests/i);
-    expect(screen.getByTestId("benchmark-row-all-four-patterns")).toHaveTextContent(/Mode B Shielded→Shielded/i);
+    expect(screen.getByTestId("benchmark-row-all-four-patterns")).toHaveTextContent(/Shielded→Shielded/i);
     expect(screen.getByTestId("benchmark-row-split-csp")).toHaveTextContent(/connect-src 'none'/i);
     expect(screen.getByTestId("benchmark-row-enclave-attestation")).toHaveTextContent(/PR #4/i);
     expect(screen.getByTestId("benchmark-row-poseidon-conservation")).toHaveTextContent(/0n wei conservation delta/i);
@@ -941,9 +1044,9 @@ describe("Contractor Invoice Links, Local ISO 18004 SVG QR, 5 Security Benchmark
     expect(pkg.digests.cliReportHash).toBe("4aed045bc0ee2078fc265342d5a5cb25e7e0915e7af9ce65ec6efba032cf7f1c");
     expect(pkg.digests.cliReportHashMatched).toBe(true);
     expect(pkg.digests.proofPackageSha256).toMatch(/^[0-9a-f]{64}$/);
-    expect(pkg.bn254Poseidon4Merkle.fullTreeLeafCount).toBe(1576);
+    expect(pkg.bn254Poseidon4Merkle.fullTreeLeafCount).toBe(1586);
     expect(pkg.bn254Poseidon4Merkle.fullTreePoseidonRoot).toBe(
-      "0x1eaa737fa81ff0df6aca3acb2a67a6930955299a242a772208b8a05d858c044b",
+      "0x07eaa17ac441afbf32d96525ee1022675a0fcb4154467b12ebcff7275feba179",
     );
     expect(pkg.bn254Poseidon4Merkle.perLinePoseidon4Checks[0]?.matched).toBe(true);
     expect(pkg.sigstoreEnclaveVerification.ok).toBe(true);
@@ -988,6 +1091,46 @@ describe("Contractor Invoice Links, Local ISO 18004 SVG QR, 5 Security Benchmark
     }
   });
 
+  it("displays the flagship 2027-01-01 Scope D /pay Browser Mode A 1->3 Shielded->Shielded proof table with 0 public recipients, staggered withdrawals & candid privacy note", () => {
+    render(<App />);
+    const card = screen.getByTestId("scope-d-proof-card");
+    expect(card).toBeInTheDocument();
+    expect(screen.getByTestId("scope-d-proof-badge")).toHaveTextContent(/\/pay BROWSER MODE A · 0 PUBLIC RECIPIENTS · 3\/3 POSEIDON4/i);
+    expect(card).toHaveTextContent(/0\.50 USDT × 3/);
+    expect(screen.getByTestId("scope-d-deposit-link")).toHaveAttribute(
+      "href",
+      "https://bscscan.com/tx/0xc0473ca6093af84d3cf27d589ad9f4839c5f0af98b4628c31d112c5f28c7c4d0",
+    );
+    expect(screen.getByTestId("scope-d-transfer-link-1")).toHaveAttribute(
+      "href",
+      "https://bscscan.com/tx/0x46825d51a60a5591a5f1eed9e8c28b7c2085032021cd7692ab432a37b6db9b9d",
+    );
+    expect(screen.getByTestId("scope-d-transfer-link-2")).toHaveAttribute(
+      "href",
+      "https://bscscan.com/tx/0x0f791d2e798c2c1179884ac277b4d20929b303bc678895f20d6d8fafbcbe2ff9",
+    );
+    expect(screen.getByTestId("scope-d-transfer-link-3")).toHaveAttribute(
+      "href",
+      "https://bscscan.com/tx/0x30343b13c71d0dacbf1919cc4469fbde91c72536beaf56d821dc7028650693a8",
+    );
+    expect(screen.getByTestId("scope-d-withdraw-link-1")).toHaveAttribute(
+      "href",
+      "https://bscscan.com/tx/0x9d00cd0621fb60f7bf631967068f3911dbc4cbf082db2bc2de5079ff3db73016",
+    );
+    expect(screen.getByTestId("scope-d-withdraw-link-2")).toHaveAttribute(
+      "href",
+      "https://bscscan.com/tx/0x4012e8e75b4f87c9cfeb6f59d638b99e03a3c5176b19eeb3302e72f3bad6f377",
+    );
+    expect(screen.getByTestId("scope-d-withdraw-link-3")).toHaveAttribute(
+      "href",
+      "https://bscscan.com/tx/0xd0cf6e5eda7265ade118f011c78a0638b5afe6f635652e32a0360779f471dd6d",
+    );
+    expect(screen.getByTestId("scope-d-honest-note")).toHaveTextContent(/125s/i);
+    expect(screen.getByTestId("scope-d-honest-note")).toHaveTextContent(/enclave/i);
+    expect(fetchCalls).toEqual([]);
+    cleanup();
+  });
+
   it("displays the live 2026-12-31 1->3 fresh-payer equal-denomination batch Private Routing proof with BscScan links and honest privacy note", () => {
     render(<App />);
     const card = screen.getByTestId("batch-pr-proof-card");
@@ -1018,11 +1161,11 @@ describe("Contractor Invoice Links, Local ISO 18004 SVG QR, 5 Security Benchmark
     cleanup();
   });
 
-  it("Hero Live Verify checks Wave C2 receipts -> PASS and Tamper 1 wei toggle flips immediately to FAIL", async () => {
+  it("Hero Live Verify checks Scope D /pay Browser Mode A receipts -> PASS and Tamper 1 wei toggle flips immediately to FAIL", async () => {
     const mockFetched = {
       rpcUrl: "https://bsc-rpc.publicnode.com",
-      fetchedAtUtc: "2027-01-01T12:00:00.000Z",
-      rpcRecords: MAINNET_BATCH_PRIVATE_ROUTING_BUNDLE_2026_12_31.rpcRecords,
+      fetchedAtUtc: "2027-01-01T14:30:00.000Z",
+      rpcRecords: MAINNET_BROWSER_SHIELDED_BUNDLE_2027_01_01.rpcRecords,
     };
     // Pure helper checks
     const passSummary = evaluateFetchedLatestPayroll(mockFetched, false);
@@ -1033,7 +1176,7 @@ describe("Contractor Invoice Links, Local ISO 18004 SVG QR, 5 Security Benchmark
 
     const failSummary = evaluateFetchedLatestPayroll(mockFetched, true);
     expect(failSummary.ok).toBe(false);
-    expect(failSummary.problems.join(" ")).toMatch(/AMOUNT_MISMATCH|500000000000000001/);
+    expect(failSummary.problems.join(" ")).toMatch(/POSEIDON|AMOUNT|root|mismatch/i);
 
     // Full UI interaction on OverviewPage Hero
     render(
@@ -1048,7 +1191,9 @@ describe("Contractor Invoice Links, Local ISO 18004 SVG QR, 5 Security Benchmark
     );
     fireEvent.click(screen.getByTestId("hero-verify-latest-btn"));
     await waitFor(() => {
-      expect(screen.getByTestId("hero-live-verify-badge")).toHaveTextContent(/PASS · 3\/3 POSEIDON4 \+ 3\/3 ERC-20 LIVE/i);
+      expect(screen.getByTestId("hero-live-verify-badge")).toHaveTextContent(
+        /PASS · 3\/3 STEALTH POSEIDON4 · 0 PUBLIC RECIPIENTS LIVE/i,
+      );
     });
     fireEvent.click(screen.getByTestId("hero-tamper-1wei-toggle"));
     await waitFor(() => {

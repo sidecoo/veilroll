@@ -19,11 +19,13 @@ import {
   buildVerifiedAuditProofPackage,
 } from "../lib/offlineAuditExport";
 import { MAINNET_AUDIT_BUNDLE_2026_12_18 } from "../data/mainnetProofBundle";
+import { MAINNET_BROWSER_SHIELDED_BUNDLE_2027_01_01 } from "../data/mainnetBrowserShieldedBundle";
 import { MAINNET_BATCH_PRIVATE_ROUTING_BUNDLE_2026_12_31 } from "../data/mainnetBatchPrivateRoutingBundle";
 import { MAINNET_PRIVATE_ROUTING_BUNDLE_2026_12_24 } from "../data/mainnetPrivateRoutingBundle";
 import { MERKLE_ROOT_PROOF } from "../data/verifiedEvidence";
 
 export type AuditorDatasetMode =
+  | "browser_shielded_bundle"
   | "batch_pr_bundle"
   | "mainnet_bundle"
   | "private_routing_bundle"
@@ -76,7 +78,7 @@ export function AuditorWorkbench({
   activeCheat: controlledCheat,
   onActiveCheatChange,
 }: AuditorWorkbenchProps = {}) {
-  const [internalMode, setInternalMode] = useState<AuditorDatasetMode>("batch_pr_bundle");
+  const [internalMode, setInternalMode] = useState<AuditorDatasetMode>("browser_shielded_bundle");
   const [internalCheat, setInternalCheat] = useState<CheatId>("none");
 
   const mode = controlledMode ?? internalMode;
@@ -135,6 +137,9 @@ export function AuditorWorkbench({
   };
 
   const activeBundle: AuditBundleV2 | null = useMemo(() => {
+    if (mode === "browser_shielded_bundle") {
+      return applyMainnetBundleCheat(MAINNET_BROWSER_SHIELDED_BUNDLE_2027_01_01, activeCheat);
+    }
     if (mode === "batch_pr_bundle") {
       return applyMainnetBundleCheat(MAINNET_BATCH_PRIVATE_ROUTING_BUNDLE_2026_12_31, activeCheat);
     }
@@ -150,7 +155,10 @@ export function AuditorWorkbench({
   const bundleResult = useMemo(() => {
     if (!activeBundle) return null;
     const isBuiltInUnmodified =
-      (mode === "batch_pr_bundle" || mode === "mainnet_bundle" || mode === "private_routing_bundle") &&
+      (mode === "browser_shielded_bundle" ||
+        mode === "batch_pr_bundle" ||
+        mode === "mainnet_bundle" ||
+        mode === "private_routing_bundle") &&
       activeCheat === "none";
     return verifyAuditBundle(activeBundle, isBuiltInUnmodified ? "built-in-mainnet-proof" : "third-party-imported");
   }, [activeBundle, mode, activeCheat]);
@@ -408,6 +416,19 @@ export function AuditorWorkbench({
         <div className="control-bar no-print" role="group" aria-label="Auditor dataset selector">
           <button
             type="button"
+            className={mode === "browser_shielded_bundle" ? "btn btn-active" : "btn"}
+            aria-pressed={mode === "browser_shielded_bundle"}
+            data-testid="mode-browser-shielded-bundle"
+            onClick={() => {
+              setMode("browser_shielded_bundle");
+              setActiveCheat("none");
+              setExportNote(null);
+            }}
+          >
+            2027-01-01 /pay Browser Mode A 1→3 (4 Txs · 3/3 Stealth Poseidon4 · Default)
+          </button>
+          <button
+            type="button"
             className={mode === "batch_pr_bundle" ? "btn btn-active" : "btn"}
             aria-pressed={mode === "batch_pr_bundle"}
             data-testid="mode-batch-pr-bundle"
@@ -417,7 +438,7 @@ export function AuditorWorkbench({
               setExportNote(null);
             }}
           >
-            2026-12-31 1→3 Batch PR (4 Txs · 3/3 Poseidon4 · Default)
+            2026-12-31 1→3 Batch PR (4 Txs · 3/3 Poseidon4)
           </button>
           <button
             type="button"
@@ -459,7 +480,10 @@ export function AuditorWorkbench({
           </button>
         </div>
 
-        {(mode === "batch_pr_bundle" || mode === "mainnet_bundle" || mode === "private_routing_bundle") && (
+        {(mode === "browser_shielded_bundle" ||
+          mode === "batch_pr_bundle" ||
+          mode === "mainnet_bundle" ||
+          mode === "private_routing_bundle") && (
           <div style={{ marginBlockStart: "0.9rem" }} className="no-print">
             <div className="control-bar" role="group" aria-label="Real mainnet tamper attacks">
               <span className="metric-label" style={{ marginInlineEnd: "0.35rem" }}>
@@ -478,22 +502,26 @@ export function AuditorWorkbench({
                   }}
                 >
                   {c.id === "none"
-                    ? mode === "batch_pr_bundle"
-                      ? "Honest 1→3 Batch Baseline (4 Real Txs)"
-                      : mode === "private_routing_bundle"
-                        ? "Honest Private Routing Baseline (2 Real Txs)"
-                        : c.label
+                    ? mode === "browser_shielded_bundle"
+                      ? "Honest /pay Browser Mode A Baseline (4 Real Txs)"
+                      : mode === "batch_pr_bundle"
+                        ? "Honest 1→3 Batch Baseline (4 Real Txs)"
+                        : mode === "private_routing_bundle"
+                          ? "Honest Private Routing Baseline (2 Real Txs)"
+                          : c.label
                     : c.label}
                 </button>
               ))}
             </div>
             <div className={`notice ${activeCheat === "none" ? "notice-pass" : "notice-fail"}`} style={{ marginBlockStart: "0.75rem" }}>
               <strong>{activeCheat === "none" ? "Authentic BSC Mainnet Bundle:" : `Injected Attack (${activeCheatMeta.shortTag}):`}</strong>{" "}
-              {activeCheat === "none" && mode === "batch_pr_bundle"
-                ? "Unmodified 2026-12-31 Wave C2 BSC mainnet 1→3 batch deposit (0x53b8…65a28f) + 3 relayed withdrawals (0.50 USDT × 3, 3/3 BN254 Poseidon4 match, reportHash 30302f07…74eb, leaves #1,556–#1,558 verified inside the unified 1,576-leaf Merkle root at block 142,755,687)."
-                : activeCheat === "none" && mode === "private_routing_bundle"
-                  ? "Unmodified 2026-12-24 BSC mainnet DepositOnChainUtxos deposit (0x5cdbbe5d…609c) + relayed withdrawal (0x21c6f856…df4f), leaf #1,466 verified inside the unified 1,576-leaf Merkle root at block 142,755,687."
-                  : activeCheatMeta.description}
+              {activeCheat === "none" && mode === "browser_shielded_bundle"
+                ? "Unmodified 2027-01-01 Scope D browser-initiated /pay Mode A 1→3 Shielded→Shielded payroll: 1.60 USDT deposit (0xc047…c4d0, fresh nonce=0 payer 0xb8af…3Eb9) → 125s (+276 blocks) self-controlled delay → 3 × 0.50 USDT stealth transfers (0 public recipients on BscScan, 3/3 BN254 Poseidon4 match, 0 wei delta, reportHash 1db748fa…c042, leaves #1,576/#1,578/#1,580/#1,582 verified inside the unified 1,586-leaf Merkle root at block 142,767,641)."
+                : activeCheat === "none" && mode === "batch_pr_bundle"
+                  ? "Unmodified 2026-12-31 Scope C BSC mainnet 1→3 batch deposit (0x53b8…65a28f) + 3 relayed withdrawals (0.50 USDT × 3, 3/3 BN254 Poseidon4 match, reportHash 30302f07…74eb, leaves #1,556–#1,558 verified inside the unified 1,586-leaf Merkle root at block 142,767,641)."
+                  : activeCheat === "none" && mode === "private_routing_bundle"
+                    ? "Unmodified 2026-12-24 Scope B BSC mainnet DepositOnChainUtxos deposit (0x5cdbbe5d…609c) + relayed withdrawal (0x21c6f856…df4f), leaf #1,466 verified inside the unified 1,586-leaf Merkle root at block 142,767,641."
+                    : activeCheatMeta.description}
             </div>
           </div>
         )}
@@ -513,6 +541,13 @@ export function AuditorWorkbench({
               </p>
             </div>
             <div className="control-bar">
+              <button
+                type="button"
+                className="btn btn-subtle"
+                onClick={() => handleLoadJsonText(JSON.stringify(MAINNET_BROWSER_SHIELDED_BUNDLE_2027_01_01, null, 2))}
+              >
+                Load 01/01 /pay Mode A 1→3 Bundle
+              </button>
               <button
                 type="button"
                 className="btn btn-subtle"
@@ -1293,7 +1328,7 @@ export function AuditorWorkbench({
         )}
       </section>
 
-      {/* Full-Tree Leaf-0 On-Chain Merkle Root Reconstruction Proof (Unified Full-Height Coverage: Scopes A, B & C) */}
+      {/* Full-Tree Leaf-0 On-Chain Merkle Root Reconstruction Proof (Unified Full-Height Coverage: Scopes A, B, C & D) */}
       <section className="ledger-card" aria-labelledby="merkle-heading">
         <div className="ledger-card-header">
           <div>
@@ -1305,9 +1340,13 @@ export function AuditorWorkbench({
               against <span className="mono">getRootHash()</span> / <span className="mono">m_index()</span> at block{" "}
               {MERKLE_ROOT_PROOF.blockNumber.toLocaleString()} across two independent BSC RPCs — covering{" "}
               <strong>Scope A</strong> (L001 leaf #{MERKLE_ROOT_PROOF.scopeLeafIndices.scopeA_L001.toLocaleString()}),{" "}
-              <strong>Scope B</strong> (PR-01 leaf #{MERKLE_ROOT_PROOF.scopeLeafIndices.scopeB_PR01.toLocaleString()}), and{" "}
+              <strong>Scope B</strong> (PR-01 leaf #{MERKLE_ROOT_PROOF.scopeLeafIndices.scopeB_PR01.toLocaleString()}),{" "}
               <strong>Scope C</strong> (1→3 batch leaves #{MERKLE_ROOT_PROOF.scopeLeafIndices.scopeC_BatchLegs[0].toLocaleString()}–#
-              {MERKLE_ROOT_PROOF.scopeLeafIndices.scopeC_BatchLegs[2].toLocaleString()}) in one continuous Merkle root.
+              {MERKLE_ROOT_PROOF.scopeLeafIndices.scopeC_BatchLegs[2].toLocaleString()}), and{" "}
+              <strong>Scope D</strong> (/pay Browser Mode A leaves #{MERKLE_ROOT_PROOF.scopeLeafIndices.scopeD_BrowserModeA[0].toLocaleString()}, #
+              {MERKLE_ROOT_PROOF.scopeLeafIndices.scopeD_BrowserModeA[1].toLocaleString()}, #
+              {MERKLE_ROOT_PROOF.scopeLeafIndices.scopeD_BrowserModeA[2].toLocaleString()}, #
+              {MERKLE_ROOT_PROOF.scopeLeafIndices.scopeD_BrowserModeA[3].toLocaleString()}) in one continuous Merkle root.
             </p>
           </div>
           <span className="stamp stamp-pass">100% DUAL-RPC ROOT MATCH ({MERKLE_ROOT_PROOF.totalLeaves.toLocaleString()} LEAVES)</span>

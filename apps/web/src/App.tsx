@@ -37,7 +37,7 @@ function resolveInitialTab(propTab?: TabId): TabId {
 
 export function App({ initialTab }: { initialTab?: TabId } = {}) {
   const [activeTab, setActiveTab] = useState<TabId>(() => resolveInitialTab(initialTab));
-  const [auditorDataset, setAuditorDataset] = useState<AuditorDatasetMode>("batch_pr_bundle");
+  const [auditorDataset, setAuditorDataset] = useState<AuditorDatasetMode>("browser_shielded_bundle");
   const [auditorCheat, setAuditorCheat] = useState<CheatId>("none");
   const [invoiceFocusTrigger, setInvoiceFocusTrigger] = useState(0);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -90,8 +90,14 @@ export function App({ initialTab }: { initialTab?: TabId } = {}) {
   };
 
   const openTamperLab = () => {
-    setAuditorDataset("batch_pr_bundle");
+    setAuditorDataset("browser_shielded_bundle");
     setAuditorCheat("missing_payout");
+    setActiveTab("auditor");
+  };
+
+  const openScopeDInAuditor = () => {
+    setAuditorDataset("browser_shielded_bundle");
+    setAuditorCheat("none");
     setActiveTab("auditor");
   };
 
@@ -114,7 +120,7 @@ export function App({ initialTab }: { initialTab?: TabId } = {}) {
               </p>
             </div>
             <div className="partner-status-strip" role="note" aria-label="Mainnet deployment and offline auditor boundary">
-              <span className="partner-status-title">4 PAYMENT PATHS LIVE · 10 BSC MAINNET TXS</span>
+              <span className="partner-status-title">4 PAYMENT PATHS LIVE · 17 BSC MAINNET TXS</span>
               <span className="partner-status-sub">
                 Live <span className="mono">@hinkal/common</span> in <a href="/pay">/pay</a> (lazy-loaded) · Air-gapped{" "}
                 <span className="mono">connect-src &apos;none&apos;</span> audit at{" "}
@@ -189,6 +195,7 @@ export function App({ initialTab }: { initialTab?: TabId } = {}) {
               onOpenPay={() => selectTab("payer")}
               onOpenInvoiceRequest={openInvoiceRequest}
               onOpenTamperLab={openTamperLab}
+              onOpenAuditorScopeD={openScopeDInAuditor}
               onOpenAuditorPr={openPrivateRoutingInAuditor}
               onOpenContractor={() => selectTab("contractor")}
             />

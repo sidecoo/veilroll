@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import {
   HINKAL_FOUR_PATTERNS,
   LIVE_BATCH_PRIVATE_ROUTING_PROOF,
-  LIVE_MAINNET_PROOF,
+  LIVE_BROWSER_SHIELDED_PROOF,
   LIVE_PRIVATE_ROUTING_PROOF,
   MAINNET_EXPOSURE_SLICE,
   MERKLE_ROOT_PROOF,
@@ -18,6 +18,7 @@ interface OverviewPageProps {
   onOpenPay: () => void;
   onOpenInvoiceRequest: () => void;
   onOpenTamperLab: () => void;
+  onOpenAuditorScopeD?: () => void;
   onOpenAuditorPr: () => void;
   onOpenContractor: () => void;
   /** Optional override for deterministic offline testing of Hero Live Verify. */
@@ -36,8 +37,8 @@ const ENTERPRISE_SECURITY_BENCHMARKS = [
     id: "all-four-patterns",
     pillar: "02 · All 4 Hinkal Mainnet Patterns Enabled",
     veilroll:
-      "All 4 official BSC Mainnet paths live & reconciled (10 real txs), including a live 1→3 fresh-payer (nonce=0) equal-denomination (0.50 USDT × 3) depositAndWithdraw Private Routing batch and Mode B Shielded→Shielded internal transfers (100% Poseidon4 verified).",
-    typical: "Disables Mode B Shielded→Shielded internal transfers or limits execution to 1–2 partial flows.",
+      "All 4 official BSC Mainnet paths live & reconciled (17 real txs), led by a browser-initiated /pay Mode A 1→3 Shielded→Shielded payroll (0.50 USDT × 3, 0 public recipients exposed, 125s/+276 blks delay, 3 staggered contractor withdrawals) plus a 1→3 fresh-payer Private Routing batch (100% Poseidon4 verified).",
+    typical: "Disables Mode A/B Shielded→Shielded internal transfers or limits execution to 1–2 partial CLI-only flows.",
   },
   {
     id: "split-csp",
@@ -57,7 +58,7 @@ const ENTERPRISE_SECURITY_BENCHMARKS = [
     id: "poseidon-conservation",
     pillar: "05 · Deterministic BN254 Poseidon4 Audit & 0n Conservation Delta",
     veilroll:
-      "Local BN254 Poseidon4 commitment recomputation, full 1,576-leaf dual-RPC Merkle root parity (covering Scopes A–C), 0n wei conservation delta, July 2026 legacy-note double-spend replay defense, and single-file offline auditor proof export.",
+      "Local BN254 Poseidon4 commitment recomputation, full 1,586-leaf dual-RPC Merkle root parity (covering Scopes A–D), 0n wei conservation delta, July 2026 legacy-note double-spend replay defense, and single-file offline auditor proof export.",
     typical: "Manual block-explorer inspection or balance-only displays without conservation invariants or offline proof bundles.",
   },
 ] as const;
@@ -91,9 +92,9 @@ const PERSPECTIVE_ROWS: Record<
         shielded: true,
       },
       {
-        label: "Shielded Pool Internal Transfer (L001 · 0xad37…ce3d)",
+        label: "Shielded Pool Internal Transfer (Scope D /pay 1→3 · 0x4682…b9d)",
         publicBatch: "Permanent wallet + full salary history",
-        veilroll: "One-time stealth commitment 0x14216f0d…04e8 (internal amount & payee stay inside pool)",
+        veilroll: "3 × 0.50 USDT one-time stealth commitments (0x1bc9…1fe5, 0x1432…51fc, 0x088d…46e6) — ZERO public recipients on BscScan",
         shielded: true,
       },
       {
@@ -158,15 +159,15 @@ const PERSPECTIVE_ROWS: Record<
         shielded: true,
       },
       {
-        label: "2026-12-18 4-Tx Payroll Audit",
+        label: "2027-01-01 /pay Browser Mode A 1→3 (Scope D)",
         publicBatch: "Manual explorer checks",
-        veilroll: "PASS · 0 wei delta · leaf #1,348 verified inside unified 1,576-leaf root at blk 142,755,687",
+        veilroll: "PASS · 0 wei delta · 3/3 stealth Poseidon4 match (0.50 USDT × 3, 0 public recipients, 125s/+276 blks delay, leaves #1,576/#1,578/#1,580/#1,582 in unified 1,586-leaf root at blk 142,767,641)",
         shielded: true,
       },
       {
-        label: "2026-12-31 1→3 Batch Private Routing",
+        label: "2026-12-31 1→3 Batch Private Routing (Scope C)",
         publicBatch: "Unverified bridge/relay receipts",
-        veilroll: "PASS · 0 wei delta · 3/3 DepositOnChainUtxos Poseidon4 match (0.50 USDT × 3, fresh nonce=0 payer 0x5Fa0…4FBe, leaves #1,556–#1,558 in 1,576-leaf root)",
+        veilroll: "PASS · 0 wei delta · 3/3 DepositOnChainUtxos Poseidon4 match (0.50 USDT × 3, fresh nonce=0 payer 0x5Fa0…4FBe, leaves #1,556–#1,558 in 1,586-leaf root)",
         shielded: true,
       },
       {
@@ -183,6 +184,7 @@ export function OverviewPage({
   onOpenPay,
   onOpenInvoiceRequest,
   onOpenTamperLab,
+  onOpenAuditorScopeD,
   onOpenAuditorPr,
   onOpenContractor,
   onFetchLatestReceipts,
@@ -302,7 +304,7 @@ export function OverviewPage({
                     data-testid="hero-live-verify-badge"
                   >
                     {liveVerifySummary.ok
-                      ? `PASS · ${liveVerifySummary.poseidonMatched}/${liveVerifySummary.poseidonTotal} POSEIDON4 + ${liveVerifySummary.linesVerified}/${liveVerifySummary.linesTotal} ERC-20 LIVE`
+                      ? `PASS · ${liveVerifySummary.poseidonMatched}/${liveVerifySummary.poseidonTotal} STEALTH POSEIDON4 · 0 PUBLIC RECIPIENTS LIVE`
                       : "FAIL · 1 WEI TAMPER CAUGHT IN-BROWSER"}
                   </span>
                   <span className="mono" style={{ fontSize: "0.74rem", color: "var(--ink-secondary)" }}>
@@ -312,15 +314,16 @@ export function OverviewPage({
                 </div>
                 {liveVerifySummary.ok ? (
                   <p style={{ margin: "0.4rem 0 0", fontSize: "0.82rem", color: "var(--ink-secondary)" }}>
-                    Fetched all 4 Wave C2 BSC Mainnet receipts live (<span className="mono">0x53b8…a28f</span> + 3 relayed
-                    withdrawals), recomputed <strong>3/3 BN254 Poseidon4</strong> commitments in-browser, verified{" "}
-                    <strong>3/3 ERC-20 Transfers</strong> (<span className="mono">0.50 USDT × 3</span>), and confirmed{" "}
-                    <strong>0 wei</strong> conservation delta without relying on Groth16 soundness. Toggle{" "}
+                    Fetched all 4 Scope D browser-initiated <span className="mono">/pay</span> Mode A BSC Mainnet receipts live (
+                    <span className="mono">0xc047…c4d0</span> deposit + 3 <span className="mono">Shielded → Shielded</span>{" "}
+                    stealth transfers), recomputed <strong>3/3 BN254 Poseidon4</strong> commitments in-browser (
+                    <span className="mono">0.50 USDT × 3</span>, <strong>0 public recipients exposed on BscScan</strong>), and
+                    confirmed <strong>0 wei</strong> conservation delta without relying on Groth16 soundness. Toggle{" "}
                     <strong>Tamper 1 wei</strong> above to watch verification fail immediately.
                   </p>
                 ) : (
                   <div style={{ margin: "0.4rem 0 0", fontSize: "0.8rem", color: "var(--fail)" }}>
-                    <strong>Mutated PRB-01 by +1 wei</strong> (<span className="mono">500000000000000001</span> vs on-chain{" "}
+                    <strong>Mutated SD-01 by +1 wei</strong> (<span className="mono">500000000000000001</span> vs on-chain{" "}
                     <span className="mono">500000000000000000 wei</span>):
                     <ul style={{ margin: "0.3rem 0 0", paddingInlineStart: "1.15rem" }}>
                       {liveVerifySummary.problems.slice(0, 3).map((prob, idx) => (
@@ -335,8 +338,9 @@ export function OverviewPage({
             )}
 
             <p className="hero-meta">
-              <strong>10 live BSC mainnet transactions</strong> across <strong>4 Hinkal payment paths</strong> · Unified{" "}
-              <strong>{MERKLE_ROOT_PROOF.totalLeaves.toLocaleString()}-leaf dual-RPC Merkle root</strong> covering Scopes A–C ·
+              <strong>17 live BSC mainnet transactions</strong> across <strong>4 Hinkal payment paths</strong> (incl. live{" "}
+              <span className="mono">/pay</span> Browser Mode A 1→3) · Unified{" "}
+              <strong>{MERKLE_ROOT_PROOF.totalLeaves.toLocaleString()}-leaf dual-RPC Merkle root</strong> covering Scopes A–D ·
               Zero custom contracts · Zero backend servers
             </p>
           </div>
@@ -374,12 +378,12 @@ export function OverviewPage({
             <p className="ledger-card-subtitle">
               Switch roles to inspect what is shielded and what is verifiable on our live BSC mainnet runs (
               <a
-                href={`https://bscscan.com/tx/${LIVE_MAINNET_PROOF.txs[1].txHash}`}
+                href={`https://bscscan.com/tx/${LIVE_BROWSER_SHIELDED_PROOF.transfers[0].txHash}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="mono"
               >
-                L001 {shortHex(LIVE_MAINNET_PROOF.txs[1].txHash)} ↗
+                SD-01 {shortHex(LIVE_BROWSER_SHIELDED_PROOF.transfers[0].txHash)} ↗
               </a>{" "}
               and{" "}
               <a
@@ -464,6 +468,14 @@ export function OverviewPage({
           <button type="button" className="btn btn-subtle" onClick={onOpenContractor}>
             Verify L001 Payslip →
           </button>
+          <button
+            type="button"
+            className="btn btn-subtle"
+            onClick={onOpenAuditorScopeD ?? onOpenAuditorPr}
+            data-testid="open-scope-d-in-auditor"
+          >
+            Open 2027-01-01 /pay Mode A 1→3 in Auditor →
+          </button>
           <button type="button" className="btn btn-subtle" onClick={onOpenAuditorPr} data-testid="open-pr-in-auditor">
             Open 2026-12-31 1→3 Batch PR in Auditor →
           </button>
@@ -496,24 +508,26 @@ export function OverviewPage({
         )}
       </section>
 
-      {/* Live BSC Mainnet Proof — 4 Hinkal Payment Paths (10 Real Mainnet Txs) */}
+      {/* Live BSC Mainnet Proof — 4 Hinkal Payment Paths (17 Real Mainnet Txs) */}
       <section className="ledger-card" aria-labelledby="paths-heading" data-testid="mainnet-hero-strip">
         <div className="ledger-card-header">
           <div>
             <h3 id="paths-heading" className="ledger-card-title">
-              All 4 Hinkal Payment Paths Live on BNB Smart Chain Mainnet (10 Real Txs)
+              All 4 Hinkal Payment Paths Live on BNB Smart Chain Mainnet (17 Real Txs)
             </h3>
             <p className="ledger-card-subtitle">
               Direct integration with Hinkal&apos;s official BSC mainnet contracts (<span className="mono">0x7cb6…Cfa4</span> &amp;{" "}
               <span className="mono">DepositOnChainUtxos 0x5c67…02B0</span>). Unified{" "}
               <strong>{MERKLE_ROOT_PROOF.totalLeaves.toLocaleString()}-leaf dual-RPC Poseidon Merkle root</strong> at block{" "}
-              {MERKLE_ROOT_PROOF.blockNumber.toLocaleString()} covers all three runs: Scope C 2026-12-31 1→3 fresh-payer batch
-              (leaves #1,556–#1,558), Scope B 2026-12-24 PR-01 (leaf #1,466), and Scope A 2026-12-18 4-tx shielded payroll (L001
-              leaf #1,348).
+              {MERKLE_ROOT_PROOF.blockNumber.toLocaleString()} covers all four runs: <strong>Scope D</strong> 2027-01-01{" "}
+              <span className="mono">/pay</span> browser Mode A 1→3 <span className="mono">Shielded → Shielded</span> (leaves
+              #1,576, #1,578, #1,580, #1,582), <strong>Scope C</strong> 2026-12-31 1→3 fresh-payer batch (leaves #1,556–#1,558),{" "}
+              <strong>Scope B</strong> 2026-12-24 PR-01 (leaf #1,466), and <strong>Scope A</strong> 2026-12-18 4-tx shielded
+              payroll (L001 leaf #1,348).
             </p>
           </div>
           <span className="stamp stamp-pass" data-testid="hero-live-patterns-badge">
-            4 PAYMENT PATHS LIVE · 10 MAINNET TXS
+            4 PAYMENT PATHS LIVE · 17 MAINNET TXS
           </span>
         </div>
 
@@ -568,6 +582,166 @@ export function OverviewPage({
               </span>
             </div>
           ))}
+        </div>
+
+        {/* Flagship Scope D: 2027-01-01 Browser-Initiated /pay Mode A 1→3 Shielded → Shielded Payroll Proof */}
+        <div
+          style={{
+            marginBlockStart: "1rem",
+            paddingTop: "1rem",
+            borderTop: "1px solid var(--border-subtle, rgba(255,255,255,0.12))",
+          }}
+          data-testid="scope-d-proof-card"
+        >
+          <div className="ledger-card-header" style={{ marginBlockEnd: "0.75rem" }}>
+            <div>
+              <h4 className="ledger-card-title" style={{ fontSize: "1rem" }}>
+                Flagship Scope D · Browser-Initiated <span className="mono">/pay</span> Mode A 1→3{" "}
+                <span className="mono">Shielded → Shielded</span> Payroll ({LIVE_BROWSER_SHIELDED_PROOF.date})
+              </h4>
+              <p className="ledger-card-subtitle">
+                Executed directly through live <a href="/pay" className="mono">https://veilroll.sidecoo.com/pay</a> (local
+                Groth16 in browser WebWorker) from fresh <span className="mono">nonce=0</span> payer{" "}
+                <a
+                  href={`https://bscscan.com/address/${LIVE_BROWSER_SHIELDED_PROOF.payer}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mono"
+                >
+                  {shortHex(LIVE_BROWSER_SHIELDED_PROOF.payer, 10, 6)} ↗
+                </a>{" "}
+                with a real <strong>{LIVE_BROWSER_SHIELDED_PROOF.selfControlledDelaySeconds}s (+{LIVE_BROWSER_SHIELDED_PROOF.selfControlledDelayBlocks} blocks)</strong>{" "}
+                self-controlled delay before 3 equal-denomination <strong>{LIVE_BROWSER_SHIELDED_PROOF.equalDenominationLabel}</strong>{" "}
+                stealth transfers — <strong>0 public contractor addresses exposed on BscScan</strong>,{" "}
+                <strong>{LIVE_BROWSER_SHIELDED_PROOF.poseidonMatched}/{LIVE_BROWSER_SHIELDED_PROOF.poseidonTotal} BN254 Poseidon4</strong>{" "}
+                matched, <span className="mono">0</span> wei delta,{" "}
+                <span className="mono">reportHash: {shortHex(LIVE_BROWSER_SHIELDED_PROOF.auditReportHash, 10, 6)}</span>,
+                followed by 3 staggered contractor self-withdrawals.
+              </p>
+            </div>
+            <div className="control-bar">
+              <span className="stamp stamp-pass" data-testid="scope-d-proof-badge">
+                /pay BROWSER MODE A · 0 PUBLIC RECIPIENTS · 3/3 POSEIDON4
+              </span>
+              <button
+                type="button"
+                className="btn btn-active"
+                data-testid="scope-d-open-auditor"
+                onClick={onOpenAuditorScopeD ?? onOpenAuditorPr}
+              >
+                Open in Auditor →
+              </button>
+            </div>
+          </div>
+
+          <div tabIndex={0} role="region" aria-labelledby="scope-d-table-caption" className="table-wrapper">
+            <table className="data-table" data-testid="scope-d-proof-table">
+              <caption id="scope-d-table-caption">
+                2027-01-01 Scope D Browser /pay Mode A 1→3 Shielded → Shielded Payroll (0.50 USDT × 3) + Staggered Contractor Withdrawals
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Step</th>
+                  <th scope="col">Recipient / Stealth Proof</th>
+                  <th scope="col" className="align-right">
+                    Amount (USDT)
+                  </th>
+                  <th scope="col" className="align-right">
+                    Block
+                  </th>
+                  <th scope="col">BSC Mainnet Transaction</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">/pay Shield Deposit</th>
+                  <td data-label="Recipient / Stealth Proof">
+                    Fresh <span className="mono">nonce=0</span> payer{" "}
+                    <span className="mono">{shortHex(LIVE_BROWSER_SHIELDED_PROOF.payer, 8, 4)}</span> → Hinkal Pool (leaf #
+                    {LIVE_BROWSER_SHIELDED_PROOF.depositLeafIndex.toLocaleString()})
+                  </td>
+                  <td data-label="Amount (USDT)" className="mono align-right">
+                    {LIVE_BROWSER_SHIELDED_PROOF.depositUsdt} shielded
+                  </td>
+                  <td data-label="Block" className="mono align-right">
+                    {LIVE_BROWSER_SHIELDED_PROOF.depositBlock.toLocaleString()}
+                  </td>
+                  <td data-label="BSC Mainnet Transaction" className="mono">
+                    <a
+                      href={`https://bscscan.com/tx/${LIVE_BROWSER_SHIELDED_PROOF.depositTxHash}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      data-testid="scope-d-deposit-link"
+                    >
+                      {shortHex(LIVE_BROWSER_SHIELDED_PROOF.depositTxHash, 12, 8)} ↗
+                    </a>
+                  </td>
+                </tr>
+                {LIVE_BROWSER_SHIELDED_PROOF.transfers.map((t) => (
+                  <tr key={t.txHash} data-testid={`scope-d-transfer-row-${t.index}`}>
+                    <th scope="row">/pay Stealth #{t.index} ({t.lineId})</th>
+                    <td data-label="Recipient / Stealth Proof">
+                      Stealth <span className="mono">{t.stealthShort}</span> (leaf #{t.leafIndex.toLocaleString()}, +{t.delayAfterDepositSec}s ·{" "}
+                      <strong>0 public address</strong>)
+                    </td>
+                    <td data-label="Amount (USDT)" className="mono align-right">
+                      {t.amountUsdt} (+{t.relayerFeeUsdt.slice(0, 8)} fee)
+                    </td>
+                    <td data-label="Block" className="mono align-right">
+                      {t.block.toLocaleString()}
+                    </td>
+                    <td data-label="BSC Mainnet Transaction" className="mono">
+                      <a
+                        href={`https://bscscan.com/tx/${t.txHash}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-testid={`scope-d-transfer-link-${t.index}`}
+                      >
+                        {shortHex(t.txHash, 12, 8)} ↗
+                      </a>
+                    </td>
+                  </tr>
+                ))}
+                {LIVE_BROWSER_SHIELDED_PROOF.staggeredContractorWithdrawals.map((w) => (
+                  <tr key={w.txHash} data-testid={`scope-d-withdraw-row-${w.index}`}>
+                    <th scope="row">Contractor Self-Withdraw #{w.index}</th>
+                    <td data-label="Recipient / Stealth Proof">
+                      {w.lineId} independent claim ({w.staggerGapLabel})
+                    </td>
+                    <td data-label="Amount (USDT)" className="mono align-right">
+                      {w.netUsdt.slice(0, 8)} net (+{w.relayerFeeUsdt.slice(0, 8)} fee)
+                    </td>
+                    <td data-label="Block" className="mono align-right">
+                      {w.block.toLocaleString()}
+                    </td>
+                    <td data-label="BSC Mainnet Transaction" className="mono">
+                      <a
+                        href={`https://bscscan.com/tx/${w.txHash}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-testid={`scope-d-withdraw-link-${w.index}`}
+                      >
+                        {shortHex(w.txHash, 12, 8)} ↗
+                      </a>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="notice notice-warn" style={{ marginBlockStart: "0.75rem", fontSize: "0.82rem" }} data-testid="scope-d-honest-note">
+            <strong>Candid Privacy Boundaries (Scope D · /pay Browser Mode A 1→3):</strong> Executing{" "}
+            <span className="mono">Shielded → Shielded</span> directly from <span className="mono">/pay</span> keeps all 3
+            contractor stealth addresses off BscScan, enforces a real client-controlled{" "}
+            <strong>125s (+276 blocks)</strong> deposit-to-transfer delay, and keeps the{" "}
+            <span className="mono">0.0319 USDT</span> closing surplus inside the shielded pool (0 public refund). Candidly:
+            the payer&apos;s <span className="mono">1.60 USDT</span> shielding deposit and relayer fees (
+            <span className="mono">0.02269025 USDT</span> per transfer, embedding BSC&apos;s 25 bps surcharge) remain public
+            on BSC; Hinkal&apos;s enclave key can decrypt sealed output notes; and the payer + 3 contractor wallets in this
+            verification run were operator-controlled ephemeral test wallets whose recovered principal was subsequently swept
+            back to our test treasury (<span className="mono">0xb892…2939</span>).
+          </div>
         </div>
 
         {/* Highlighted 2026-12-31 1→3 Fresh-Payer Equal-Denomination Batch Private Routing Proof */}

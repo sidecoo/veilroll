@@ -128,6 +128,14 @@ export function applyMainnetBundleCheat(base: AuditBundleV2, cheat: CheatId): Au
   if (cheat === "none") return b;
 
   if (cheat === "missing_payout") {
+    // Scope D (2027-01-01 Browser Mode A): strip SD-01 NewCommitment log from 0x46825d51...
+    const scopeDRec = b.rpcRecords.find((r) => (r.tx.hash ?? "").toLowerCase().startsWith("0x46825d51"));
+    if (scopeDRec) {
+      scopeDRec.receipt.logs = scopeDRec.receipt.logs.filter(
+        (lg) => lg.topics[0]?.toLowerCase() !== "0xc2e3bd2d00c3cf4d09298e5a0cfd317cf7a6e5bf15d467cfa805a91e1a4a221d",
+      );
+      return b;
+    }
     // Works for 2026-12-31 Wave C2 1->3 Batch (PRB-01), 2026-12-18 (L002), and 2026-12-24 Private Routing (PR-01)
     const targetRec = b.rpcRecords.find(
       (r) =>
@@ -153,7 +161,12 @@ export function applyMainnetBundleCheat(base: AuditBundleV2, cheat: CheatId): Au
   }
 
   if (cheat === "tampered_amount") {
-    if (b.manifestCsv.includes(",0.50,v6-batch-pr-2026-12-31,")) {
+    if (b.manifestCsv.includes(",0.50,scope-d-browser-mode-a-2027-01-01,")) {
+      b.manifestCsv = b.manifestCsv.replace(
+        ",0.50,scope-d-browser-mode-a-2027-01-01,",
+        ",0.500000000000000001,scope-d-browser-mode-a-2027-01-01,",
+      );
+    } else if (b.manifestCsv.includes(",0.50,v6-batch-pr-2026-12-31,")) {
       b.manifestCsv = b.manifestCsv.replace(",0.50,v6-batch-pr-2026-12-31,", ",0.500000000000000001,v6-batch-pr-2026-12-31,");
     } else if (b.manifestCsv.includes(",0.80,2026-12-18-private-payroll-proof,")) {
       b.manifestCsv = b.manifestCsv.replace(",0.80,2026-12-18-private-payroll-proof,", ",0.90,2026-12-18-private-payroll-proof,");
@@ -164,16 +177,24 @@ export function applyMainnetBundleCheat(base: AuditBundleV2, cheat: CheatId): Au
   }
 
   if (cheat === "swapped_private_recipient") {
-    b.manifestCsv = b.manifestCsv.replace(
-      "0x1d4d974c0aff185dbded09e61a9ee7ac371de0e0fafb26de88bd2889b94cf6dc",
-      "0x09d4a7c8b21f5e3904c2a1b8e7f6d5c4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8",
-    );
+    if (b.manifestCsv.includes("0x2fb5b574714b34d607ab41b343cb81c3b4a56a507ce607defa2fcf683c4d5a45")) {
+      b.manifestCsv = b.manifestCsv.replace(
+        "0x2fb5b574714b34d607ab41b343cb81c3b4a56a507ce607defa2fcf683c4d5a45",
+        "0x09d4a7c8b21f5e3904c2a1b8e7f6d5c4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8",
+      );
+    } else {
+      b.manifestCsv = b.manifestCsv.replace(
+        "0x1d4d974c0aff185dbded09e61a9ee7ac371de0e0fafb26de88bd2889b94cf6dc",
+        "0x09d4a7c8b21f5e3904c2a1b8e7f6d5c4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8",
+      );
+    }
     return b;
   }
 
   if (cheat === "unlisted_outflow") {
     const targetRec = b.rpcRecords.find(
       (r) =>
+        (r.tx.hash ?? "").toLowerCase().startsWith("0x46825d51") ||
         (r.tx.hash ?? "").toLowerCase().startsWith("0x27e2637a") ||
         (r.tx.hash ?? "").toLowerCase().startsWith("0x2a6ec93d") ||
         (r.tx.hash ?? "").toLowerCase().startsWith("0x21c6f856"),

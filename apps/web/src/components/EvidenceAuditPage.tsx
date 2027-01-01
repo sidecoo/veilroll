@@ -23,26 +23,28 @@ function originLabelForEvidence(item: (typeof EVIDENCE_ITEMS)[number]): { text: 
 export function EvidenceAuditPage() {
   return (
     <div className="panel-inner">
-      {/* Mainnet Transaction Registry FIRST (10 Team-Executed Mainnet Txs across 3 Separate Audit Scopes) */}
+      {/* Mainnet Transaction Registry FIRST (17 Team-Executed Mainnet Txs across 4 Separate Audit Scopes) */}
       <section className="ledger-card" aria-labelledby="mainnet-registry-heading">
         <div className="ledger-card-header">
           <div>
             <h2 id="mainnet-registry-heading" className="ledger-card-title">
-              Team-Executed BSC Mainnet Transactions (10 Txs · 4 Payment Paths)
+              Team-Executed BSC Mainnet Transactions (17 Txs · 4 Payment Paths)
             </h2>
             <p className="ledger-card-subtitle">
-              Explicitly separates three audit scopes: <strong>2026-12-31 4-tx 1→3 Fresh-Payer Equal-Denomination Batch Private Routing</strong>{" "}
-              (<span className="mono">0.50 USDT × 3</span>, fresh <span className="mono">nonce=0</span> payer{" "}
-              <span className="mono">0x5Fa0…4FBe</span>, blocks 142,532,476–142,532,612, 3/3 Poseidon4 matched),{" "}
-              <strong>2026-12-18 4-tx Shielded Payroll AuditBundleV2</strong> (local Groth16{" "}
-              <span className="mono">generateProofRemotely: false</span>, leaf #1,348 inside the unified{" "}
-              {LIVE_MAINNET_PROOF.rootCheckLeaves.toLocaleString()}-leaf root checked at block{" "}
-              {LIVE_MAINNET_PROOF.rootCheckBlock.toLocaleString()}), and{" "}
-              <strong>2026-12-24 2-tx PR-01 integration proof</strong> (<span className="mono">DepositOnChainUtxos</span> +
-              relayer-scheduled withdrawal, leaf #1,466 inside the same unified root).
+              Explicitly separates four audit scopes all anchored inside one unified{" "}
+              {LIVE_MAINNET_PROOF.rootCheckLeaves.toLocaleString()}-leaf Merkle root at block{" "}
+              {LIVE_MAINNET_PROOF.rootCheckBlock.toLocaleString()}:{" "}
+              <strong>Scope D · 2027-01-01 7-tx /pay Browser Mode A 1→3 Shielded→Shielded Payroll</strong> (
+              <span className="mono">1.60 USDT</span> deposit → 125s / +276 blks delay → <span className="mono">0.50 USDT × 3</span>{" "}
+              stealth transfers with 0 public recipients exposed + 3 staggered contractor self-withdrawals, leaves #1,576/#1,578/#1,580/#1,582, 3/3 Poseidon4 matched),{" "}
+              <strong>Scope C · 2026-12-31 4-tx 1→3 Batch Private Routing</strong> (
+              <span className="mono">0.50 USDT × 3</span>, fresh <span className="mono">nonce=0</span> payer{" "}
+              <span className="mono">0x5Fa0…4FBe</span>, leaves #1,556–#1,558),{" "}
+              <strong>Scope A · 2026-12-18 4-tx Shielded Payroll</strong> (local Groth16, leaf #1,348), and{" "}
+              <strong>Scope B · 2026-12-24 2-tx PR-01</strong> (<span className="mono">DepositOnChainUtxos</span>, leaf #1,466).
             </p>
           </div>
-          <span className="stamp stamp-pass">10 REAL BSC MAINNET TXS</span>
+          <span className="stamp stamp-pass">17 REAL BSC MAINNET TXS</span>
         </div>
 
         <div tabIndex={0} role="region" aria-labelledby="mainnet-tx-table-caption" className="table-wrapper">

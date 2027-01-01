@@ -2,23 +2,23 @@
   "schema": "veilroll/v7/hinkal-commitments-full-height",
   "chainId": 56,
   "hinkalContract": "0x7cb60446d7635C68EDf1c568cac74A1f98c1Cfa4",
-  "verifiedAtUtc": "2027-01-01T12:59:45.375Z",
-  "blockNumber": 142755687,
-  "leafCount": 1576,
-  "computedRoot": "0x1eaa737fa81ff0df6aca3acb2a67a6930955299a242a772208b8a05d858c044b",
+  "verifiedAtUtc": "2027-01-01T14:29:40.536Z",
+  "blockNumber": 142767641,
+  "leafCount": 1586,
+  "computedRoot": "0x07eaa17ac441afbf32d96525ee1022675a0fcb4154467b12ebcff7275feba179",
   "dualRpcChecks": [
     {
       "url": "https://bsc-rpc.publicnode.com",
-      "blockNumber": 142755685,
-      "onChainLeaves": 1576,
-      "onChainRoot": "0x1eaa737fa81ff0df6aca3acb2a67a6930955299a242a772208b8a05d858c044b",
+      "blockNumber": 142767641,
+      "onChainLeaves": 1586,
+      "onChainRoot": "0x07eaa17ac441afbf32d96525ee1022675a0fcb4154467b12ebcff7275feba179",
       "match": true
     },
     {
       "url": "https://bsc-dataseed.binance.org",
-      "blockNumber": 142755687,
-      "onChainLeaves": 1576,
-      "onChainRoot": "0x1eaa737fa81ff0df6aca3acb2a67a6930955299a242a772208b8a05d858c044b",
+      "blockNumber": 142767641,
+      "onChainLeaves": 1586,
+      "onChainRoot": "0x07eaa17ac441afbf32d96525ee1022675a0fcb4154467b12ebcff7275feba179",
       "match": true
     }
   ],
@@ -27,7 +27,11 @@
     "scopeB_2026_12_24_PR01": 1466,
     "scopeC_2026_12_31_Batch1": 1556,
     "scopeC_2026_12_31_Batch2": 1557,
-    "scopeC_2026_12_31_Batch3": 1558
+    "scopeC_2026_12_31_Batch3": 1558,
+    "scopeD_2027_01_01_Deposit": 1576,
+    "scopeD_2027_01_01_SD01": 1578,
+    "scopeD_2027_01_01_SD02": 1580,
+    "scopeD_2027_01_01_SD03": 1582
   },
   "leaves": [
     "0x17ed4a13d401d6e2381bb23636773f5666aec632b4b3903aee52df548842e92b",
@@ -1605,6 +1609,16 @@
     "0x0666c5d441077eecec4749532ac8e2192419b463dc4d29050ce9b45967c2d22c",
     "0x0fd038a1e3b7cb7d0c431bf7841e2095e92e0f6d4e48c25909d3d457a293948d",
     "0x2b179c0b5160b0ab0e0f8081e04828ac00aed5f9f8697b00df9a60d8805da2b9",
-    "0x0b58264b28059703a6e5941abc44685e9d81835fc3ef4ecb0c407685e79b2888"
+    "0x0b58264b28059703a6e5941abc44685e9d81835fc3ef4ecb0c407685e79b2888",
+    "0x1b90ce45e1bf4e1f7b698d06f4b75bb881e80b93cfd16b3c0a8932faf0b8bbcd",
+    "0x2b8cce777e8840da525e6dd5ea7e65c98d8c13c9d8cccfbcac635a9f35cf3cef",
+    "0x1bc903a84e3a5f8447c42e6092e804a9b882031082f9b460925cd2da36d71fe5",
+    "0x283e937ad737ba4ea8b212d98e57f4c3a7469451bfde1416cac246dfe8ff7ada",
+    "0x14322f80deace71e72fc4296f1aa114ef42aa4a5f67c7da5ac250f8e705e51fc",
+    "0x0ea63defc142f426ebb068d901f2ea221da8ff67700c837140d858e96b7efa66",
+    "0x088d422db07d0314f83a7c3278c173f5d6e669db3ee725eb74f106f7fcc246e6",
+    "0x0463d508291c0be911913a0af5b96de993a7b66b29045488f6a3813097a15059",
+    "0x12d203c81260fd2014348362b8f49284d06fd116efb092068a83db408e1107c6",
+    "0x0b929d0b85be938b134ed71d2005a4ad977396385abacfd71c3c6629cf1f628f"
   ]
 }

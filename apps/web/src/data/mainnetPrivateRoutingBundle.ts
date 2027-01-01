@@ -1,10 +1,9 @@
 import type { AuditBundleV2 } from "@veilroll/core/src/index.js";
 
 /**
- * Real BSC Mainnet (chainId 56) Hinkal Private Routing (depositAndWithdraw) proof bundle (2026-12-24).
- * Built directly from raw BSC RPC receipts (deposit 0x5cdbbe5d...609c at block 141,260,155 and relayed
- * withdrawal 0x21c6f856...df4f at block 141,260,216), reconciled with 0 warnings (reportHash 956a2008...d208),
- * and covered by the full 1,576-leaf dual-RPC Poseidon Merkle root at block 142,755,687 (leaf #1,466).
+ * Scope B BSC Mainnet (chainId 56) 2-tx Private Routing (DepositOnChainUtxos) bundle (2026-12-24).
+ * Verified 1/1 BN254 Poseidon4 & 0 wei conservation delta (reportHash 956a2008...d208), covered by the unified
+ * 1,586-leaf dual-RPC Poseidon Merkle root at block 142,767,641 (leaf #1,466).
  */
 export const MAINNET_PRIVATE_ROUTING_BUNDLE_2026_12_24: AuditBundleV2 = {
   "schema": "veilroll/v2/audit-bundle",
@@ -217,7 +216,7 @@ export const MAINNET_PRIVATE_ROUTING_BUNDLE_2026_12_24: AuditBundleV2 = {
     },
     "reportHash": "956a2008c6555133f98fa169b60deab65522e6680eb523aa6c0fb2d86dbfd208"
   },
-  "disclosure": "2026-12-24 live BSC Mainnet Hinkal Private Routing (depositAndWithdraw via DepositOnChainUtxos 0x5c67...02B0, scheduleId 930c0b1a77e6f411751bd091). Leaf #1,466 verified inside the unified 1,576-leaf dual-RPC Poseidon Merkle root at block 142,755,687 (0x1eaa737f...044b); executed from retired integration test payer 0x4611...5Fd8 with 1.00 USDT recovered after verification ($0.0452 total net fee). Production payroll uses a fresh payer wallet per period.",
+  "disclosure": "2026-12-24 live BSC Mainnet Hinkal Private Routing (depositAndWithdraw via DepositOnChainUtxos 0x5c67...02B0, scheduleId 930c0b1a77e6f411751bd091). Leaf #1,466 verified inside the unified 1,586-leaf dual-RPC Poseidon Merkle root at block 142,767,641 (0x07eaa17a...a179); executed from retired integration test payer 0x4611...5Fd8 with 1.00 USDT recovered after verification ($0.0452 total net fee). Production payroll uses a fresh payer wallet per period.",
   "auditorAttestation": {
     "fields": {
       "chainId": 56,
@@ -234,9 +233,9 @@ export const MAINNET_PRIVATE_ROUTING_BUNDLE_2026_12_24: AuditBundleV2 = {
         "0x7751b9d1307397528bd57c800bcf6a4068cc5e01512316b3b077bfaa7f154aec"
       ],
       "rootCheckOk": true,
-      "rootCheckBlock": 142755687,
+      "rootCheckBlock": 142767641,
       "hinkalApiCalls": 0
     },
-    "signature": "0xa8e755f96ba9e3f0a78652b7fb8c8f848182f6fb767c7f37a8e773eed323765b661750e791aab0f406f7fa3026027948609b3b62c0c8b739d18e6d1b1b7527181b"
+    "signature": "0x9071ef171123474a8ab093e1aae68275f2d35cc7240ac254870a9166737642e038d9b5afbd677397bb448bdb558198b3924ccf241ea1d148a407f579b0f450281c"
   }
 };

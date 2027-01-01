@@ -29,7 +29,7 @@ import { HINKAL_BSC, parseHinkalTx, type ParsedHinkalTx, type RpcLog, type RpcRe
 const DEFAULT_RPCS = ["https://bsc.rpc.blxrbdn.com", "https://bsc-dataseed.binance.org"];
 const DEFAULT_USDT = "0x55d398326f99059fF775485246999027B3197955";
 const HINKAL_HELPER_BSC = "0x22EC8949E47795E01A8e42D60f7681075071fD95";
-const SEL_GET_RELAYS = id("getRelayAddresses()").slice(0, 10);
+const SEL_GET_RELAYS = id("getRelayStore()").slice(0, 10);
 
 const args = process.argv.slice(2);
 const loadedSecrets: string[] = [];

@@ -8,6 +8,7 @@ secrets/
 *.wal.json
 packages/runner/.wal/
 .wrangler/
+.work/
 coverage/
 **/reports/mutation/
 **/.stryker-tmp/
