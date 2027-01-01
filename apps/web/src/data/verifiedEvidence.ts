@@ -26,7 +26,7 @@ export const VISIBILITY_DATA = rawVisibility as VisibilityData;
 export const EVIDENCE_ITEMS = rawEvidence as EvidenceEntry[];
 
 export const REPO_URL = "https://github.com/sidecoo/veilroll";
-export const DEMO_VIDEO_URL = "https://youtu.be/25lCjJpQidY";
+export const DEMO_VIDEO_URL = "https://youtu.be/4pn6nsOD5uY";
 
 /** Unified full-height 64-hex-digit Poseidon root verified against on-chain getRootHash() / m_index() across 2 BSC RPCs, covering Scopes A, B, C, and D. */
 export const MERKLE_ROOT_PROOF = {

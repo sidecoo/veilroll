@@ -296,7 +296,7 @@ if ([evCore, evAudit, evRunner, evMcp, evWeb].some((n) => n === null)) {
 }
 
 // Verify YouTube demo video ID alignment across README.md, verifiedEvidence.ts, and llms.txt
-const expectedVideoId = "25lCjJpQidY";
+const expectedVideoId = "4pn6nsOD5uY";
 const readmeVid = readmeText.match(/https:\/\/youtu\.be\/([A-Za-z0-9_-]+)/)?.[1] ?? null;
 const webVid = verifiedEvText.match(/DEMO_VIDEO_URL\s*=\s*"https:\/\/youtu\.be\/([A-Za-z0-9_-]+)"/)?.[1] ?? null;
 const llmsSrcText = fs.existsSync(path.join(ROOT, "apps", "web", "public", "llms.txt"))

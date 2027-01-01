@@ -384,10 +384,10 @@ describe("v6 Executive Overview, Dual-Boundary Pay Console, Offline App & 5-Tab 
     fireEvent.keyDown(screen.getByRole("tab", { name: /Evidence/i }), { key: "ArrowLeft" });
     expect(screen.getByRole("tab", { name: /Contractor/i })).toHaveAttribute("aria-selected", "true");
 
-    // Brand repository & demo links (v6 video 25lCjJpQidY)
+    // Brand repository & demo links (v7 video 4pn6nsOD5uY)
     expect(screen.getByTestId("repo-link")).toHaveAttribute("href", "https://github.com/sidecoo/veilroll");
     expect(screen.getByTestId("repo-link-header")).toHaveAttribute("href", "https://github.com/sidecoo/veilroll");
-    expect(screen.getByTestId("demo-video-link-header")).toHaveAttribute("href", "https://youtu.be/25lCjJpQidY");
+    expect(screen.getByTestId("demo-video-link-header")).toHaveAttribute("href", "https://youtu.be/4pn6nsOD5uY");
 
     // Zero outbound network requests on initial render & offline workflows
     expect(fetchCalls).toEqual([]);

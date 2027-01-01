@@ -7,7 +7,7 @@
 - Live Pay Console (@hinkal/common@0.4.2 + MetaMask, lazy-loaded): https://veilroll.sidecoo.com/pay
 - Air-Gapped Offline Auditor (strict CSP connect-src 'none'): https://veilroll.sidecoo.com/offline.html
 - GitHub Repository: https://github.com/sidecoo/veilroll
-- Demo Video: https://youtu.be/25lCjJpQidY
+- Demo Video: https://youtu.be/4pn6nsOD5uY
 - License: MIT
 
 ## BNB Smart Chain Mainnet Contracts (Chain ID 56, Zero Custom Contracts)

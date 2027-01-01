@@ -8,7 +8,7 @@
 - **Live Pay Console (`@hinkal/common@0.4.2` + MetaMask):** [https://veilroll.sidecoo.com/pay](https://veilroll.sidecoo.com/pay)
 - **Air-Gapped Offline Auditor (`connect-src 'none'`):** [https://veilroll.sidecoo.com/offline.html](https://veilroll.sidecoo.com/offline.html)
 - **Repository:** [https://github.com/sidecoo/veilroll](https://github.com/sidecoo/veilroll)
-- **Demo Video:** [https://youtu.be/25lCjJpQidY](https://youtu.be/25lCjJpQidY)
+- **Demo Video:** [https://youtu.be/4pn6nsOD5uY](https://youtu.be/4pn6nsOD5uY)
 - **License:** [MIT](LICENSE)
 
 ---
