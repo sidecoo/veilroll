@@ -1,15 +1,10 @@
 # Veilroll
 
-**Private payouts powered by Hinkal. Books your accountant can verify.**
+Pay global contractors through Hinkal's shielded pool on BNB Smart Chain so zero contractor addresses appear on BscScan. Your accountant verifies every payout to the last wei against raw BSC receipts and a 1,586-leaf Poseidon Merkle root — even air-gapped at `/offline.html`.
 
-*Pay contractors through Hinkal's shielded pool on BNB Smart Chain. No direct treasury-to-contractor transfer on BscScan; your accountant verifies every cent.*
+[**Live Demo**](https://veilroll.sidecoo.com) · [**2.5m Video**](https://youtu.be/4pn6nsOD5uY) · [**On-Chain Proof**](#live-bsc-mainnet-proof--4-payment-paths-live-17-real-mainnet-txs-across-scopes-ad) · [Pay Console (`/pay`)](https://veilroll.sidecoo.com/pay) · [Offline Auditor (`/offline.html`)](https://veilroll.sidecoo.com/offline.html) · [MIT](LICENSE)
 
-- **Live App (Overview & Auditor):** [https://veilroll.sidecoo.com](https://veilroll.sidecoo.com)
-- **Live Pay Console (`@hinkal/common@0.4.2` + MetaMask):** [https://veilroll.sidecoo.com/pay](https://veilroll.sidecoo.com/pay)
-- **Air-Gapped Offline Auditor (`connect-src 'none'`):** [https://veilroll.sidecoo.com/offline.html](https://veilroll.sidecoo.com/offline.html)
-- **Repository:** [https://github.com/sidecoo/veilroll](https://github.com/sidecoo/veilroll)
-- **Demo Video:** [https://youtu.be/4pn6nsOD5uY](https://youtu.be/4pn6nsOD5uY)
-- **License:** [MIT](LICENSE)
+![Veilroll — 3-Step Scope D Shielded Payroll & Live Dual-RPC Verifier](docs/media/veilroll-ui.png)
 
 ---
 
@@ -35,7 +30,7 @@ Veilroll deploys **no custom smart contracts** and runs **no backend servers**. 
 
 ### Scope D — 2027-01-01 Flagship `/pay` Browser UI Mode A 1→3 `Shielded → Shielded` Payroll (7 Real Mainnet Txs)
 
-Executed **directly through the live browser UI** ([https://veilroll.sidecoo.com/pay](https://veilroll.sidecoo.com/pay), local Groth16 proving in browser WebWorker) from a **fresh single-period `nonce=0` payer** (`0xb8af9ab0A671c12A569488D8670DB9f0433F3Eb9`) with a real self-controlled **125-second (+276 BSC blocks)** delay before 3 equal-denomination `0.50 USDT × 3` `Shielded → Shielded` stealth transfers (**ZERO public contractor addresses exposed on BscScan**, `0` public refund — `0.0319 USDT` closing surplus kept shielded), followed by **3 staggered contractor self-withdrawals** (`+96s` and `+168s` apart):
+Executed **directly through the live browser UI** ([https://veilroll.sidecoo.com/pay](https://veilroll.sidecoo.com/pay), local Groth16 proving in browser WebWorker) from a **fresh single-period `nonce=0` payer** (`0xb8af9ab0A671c12A569488D8670DB9f0433F3Eb9`) with an **intentional `125-second` (`+276` BSC blocks) delay between pool entry and first payout** before 3 equal-denomination `0.50 USDT × 3` `Shielded → Shielded` stealth transfers (**ZERO public contractor addresses exposed on BscScan**, `0` public refund — `0.0319 USDT` closing surplus kept shielded), followed by **3 staggered contractor self-withdrawals** (`+96s` and `+168s` apart):
 
 | Path / Step | Exact Verified Detail | Block | BSC Mainnet Transaction |
 |---|---|---:|---|
@@ -48,7 +43,7 @@ Executed **directly through the live browser UI** ([https://veilroll.sidecoo.com
 | **03 · Contractor Self-Withdraw #3 (`SD-03`)** | Contractor C3 self-withdrew `0.4753704859 USDT` net (+ `0.0214410878 USDT` fee) at `14:21:06Z` (**+168s** after C2, leaf `#1,585`) | `142,766,528` | [`0xd0cf6e5e…71dd6d`](https://bscscan.com/tx/0xd0cf6e5eda7265ade118f011c78a0638b5afe6f635652e32a0360779f471dd6d) |
 | **Offline Audit (Scope D)** | Reconciled via `@veilroll/audit` (**`status: PASS`**, **`warnings: []`**, **`difference: 0` wei**, **3/3** BN254 Poseidon4 stealth matches, `0.068070752809674744 USDT` transfer fees, `0.031929247190325256 USDT` kept shielded / `0` public refund, `reportHash: 1db748fa…c042`, `bundleSha256: bc8bf82e…c75f`; leaves `#1,576, #1,578, #1,580, #1,582` verified inside the unified **1,586-leaf** dual-RPC Poseidon root `0x07eaa17ac441afbf32d96525ee1022675a0fcb4154467b12ebcff7275feba179` at block `142,767,641`) — loaded as the **default** Auditor preset & Hero Live Verify proof | `142,764,367–142,767,641` | [`browser-shielded-mode-a-2027-01-01.json`](packages/audit/test/fixtures/browser-shielded-mode-a-2027-01-01.json) & [`mainnetBrowserShieldedBundle.ts`](apps/web/src/data/mainnetBrowserShieldedBundle.ts) |
 
-- **Candid Scope D Privacy Boundaries:** Executing Mode A `Shielded → Shielded` directly from `/pay` eliminates all public recipient addresses on BscScan, enforces a real self-controlled `125s` (`+276` blocks) deposit-to-spend delay, and keeps closing surplus shielded (`0` public refund). Candidly, the `1.60 USDT` shielding deposit and relayer fees (`0.02269025 USDT` per transfer, embedding BSC's 25 bps surcharge) remain publicly observable on BSC, Hinkal's enclave key can decrypt sealed output notes, and the ephemeral payer + 3 contractor wallets were operator-controlled test wallets whose recovered principal was subsequently swept back to our test treasury (`0xb892…2939`).
+- **Candid Scope D Privacy Boundaries:** Executing Mode A `Shielded → Shielded` directly from `/pay` eliminates all public recipient addresses on BscScan, enforces an **intentional `125s` (`+276` blocks) delay between pool entry and first payout**, and keeps closing surplus shielded (`0` public refund). Candidly, the `1.60 USDT` shielding deposit and relayer fees (`0.02269025 USDT` per transfer, embedding BSC's 25 bps surcharge) remain publicly observable on BSC, Hinkal's enclave key can decrypt sealed output notes, and the ephemeral payer + 3 contractor wallets were operator-controlled test wallets whose recovered principal was subsequently swept back to our test treasury (`0xb892…2939`).
 
 ### Scope C — 2026-12-31 1→3 Fresh-Payer Equal-Denomination Batch Private Routing (4 Real Mainnet Txs)
 

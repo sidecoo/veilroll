@@ -905,7 +905,13 @@ body {
 }
 
 .hero-cta-row {
-  margin-block-start: 0.25rem;
+  margin-block-start: 0.1rem;
+  gap: 0.45rem;
+}
+
+.hero-cta-row .btn {
+  padding: 0.46rem 0.75rem;
+  font-size: 0.81rem;
 }
 
 .btn-lg {
@@ -1081,6 +1087,181 @@ body {
 .switch-control input[type="checkbox"][switch]:focus-visible {
   outline: 3px solid var(--fail);
   outline-offset: 3px;
+}
+
+/* Hero 3-Step Scope D Visual Journey */
+.hero-journey-section {
+  margin-block-start: 0.95rem;
+  padding-block-start: 0.9rem;
+  border-block-start: 1px solid var(--rule);
+}
+
+.hero-journey-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.4rem 1rem;
+  margin-block-end: 0.6rem;
+}
+
+.hero-journey-meta {
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+}
+
+.hero-journey-meta a {
+  color: var(--accent);
+}
+
+.hero-journey-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.8rem;
+}
+
+.hero-step-card {
+  border: 1px solid var(--rule);
+  border-block-start: 3px solid var(--accent);
+  background: var(--surface-tint);
+  padding: 0.75rem 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-inline-size: 0;
+}
+
+.hero-step-verify {
+  border-block-start-color: var(--pass);
+  background: #f5fbf8;
+}
+
+.hero-step-verify-pass {
+  border-color: var(--pass-border);
+  border-block-start-color: var(--pass);
+}
+
+.hero-step-verify-fail {
+  border-color: var(--fail-border);
+  border-block-start-color: var(--fail);
+  background: var(--fail-bg);
+}
+
+.hero-step-verify-warn {
+  border-color: var(--warn-border);
+  border-block-start-color: var(--warn);
+  background: var(--warn-bg);
+}
+
+.hero-step-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.hero-step-badge {
+  font-family: var(--font-mono);
+  font-size: 0.69rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.hero-step-verify .hero-step-badge {
+  color: var(--pass);
+}
+
+.hero-step-metric {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  padding: 0.1rem 0.4rem;
+}
+
+.hero-step-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.25;
+}
+
+.hero-step-desc {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+  line-height: 1.48;
+  flex: 1 1 auto;
+}
+
+.hero-step-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  font-size: 0.74rem;
+  margin-block-start: 0.15rem;
+}
+
+.hero-step-links a {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.hero-step-actions {
+  margin-block-start: 0.2rem;
+}
+
+.hero-verify-banner {
+  margin-block-start: 0.85rem;
+}
+
+/* Accessible Native Details Disclosure for Below-the-Fold Secondary Tables */
+.ledger-disclosure {
+  border: 1px solid var(--rule);
+  background: var(--surface);
+}
+
+.ledger-disclosure-summary {
+  cursor: pointer;
+  padding: 0.65rem 0.9rem;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--surface-tint);
+  user-select: none;
+}
+
+.ledger-disclosure-summary:hover {
+  background: var(--accent-soft);
+}
+
+.ledger-disclosure-summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.ledger-disclosure[open] .ledger-disclosure-summary {
+  border-block-end: 1px solid var(--rule);
+}
+
+.ledger-disclosure .table-wrapper {
+  border: 0;
+}
+
+@media (max-width: 960px) {
+  .hero-journey-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Hero Live On-Chain Verification Panel */

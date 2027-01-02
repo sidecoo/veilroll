@@ -26,7 +26,13 @@ import {
   validateLiveLinesForMode,
 } from "../lib/hinkalBrowserClient";
 import { OverviewPage } from "../components/OverviewPage";
-import { evaluateFetchedLatestPayroll } from "../lib/liveVerifyPayroll";
+import {
+  HINKAL_TREE_OFFSET as LIVE_VERIFY_TREE_OFFSET,
+  SEL_GET_ROOT_HASH,
+  SEL_M_INDEX,
+  evaluateFetchedLatestPayroll,
+  fetchLatestPayrollLiveReceipts,
+} from "../lib/liveVerifyPayroll";
 import { fetchAndVerifyLiveEnclaveAttestation } from "../lib/liveEnclaveClient";
 import {
   appendInvoiceToManifestCsv,
@@ -1161,15 +1167,21 @@ describe("Contractor Invoice Links, Local ISO 18004 SVG QR, 5 Security Benchmark
     cleanup();
   });
 
-  it("Hero Live Verify checks Scope D /pay Browser Mode A receipts -> PASS and Tamper 1 wei toggle flips immediately to FAIL", async () => {
+  it("Hero Live Verify checks Scope D /pay Browser Mode A receipts -> PASS, Tamper 1 wei -> FAIL, dual-RPC consensus & honest RPC-unreachable degradation", async () => {
     const mockFetched = {
-      rpcUrl: "https://bsc-rpc.publicnode.com",
+      rpcUrl: "https://bsc-dataseed.binance.org",
+      secondaryRpcUrl: "https://bsc.rpc.blxrbdn.com",
+      dualRpcReceiptConsensus: true,
+      dualRpcRootConsensus: true,
+      livePoolLeafCount: 1586,
+      livePoolRoot: MERKLE_ROOT_PROOF.computedRoot,
       fetchedAtUtc: "2027-01-01T14:30:00.000Z",
       rpcRecords: MAINNET_BROWSER_SHIELDED_BUNDLE_2027_01_01.rpcRecords,
     };
     // Pure helper checks
     const passSummary = evaluateFetchedLatestPayroll(mockFetched, false);
     expect(passSummary.ok).toBe(true);
+    expect(passSummary.dualRpcVerified).toBe(true);
     expect(passSummary.poseidonMatched).toBe(3);
     expect(passSummary.linesVerified).toBe(3);
     expect(passSummary.conservationDeltaWei).toBe("0");
@@ -1178,7 +1190,48 @@ describe("Contractor Invoice Links, Local ISO 18004 SVG QR, 5 Security Benchmark
     expect(failSummary.ok).toBe(false);
     expect(failSummary.problems.join(" ")).toMatch(/POSEIDON|AMOUNT|root|mismatch/i);
 
-    // Full UI interaction on OverviewPage Hero
+    // Dual-RPC fetcher consensus check (2 agreeing RPCs -> PASS; only 1 reachable RPC -> honest rejection)
+    const recordsByHash = new Map(
+      MAINNET_BROWSER_SHIELDED_BUNDLE_2027_01_01.rpcRecords.map((r) => [
+        (r.tx.hash ?? r.receipt.transactionHash ?? "").toLowerCase(),
+        r,
+      ]),
+    );
+    const recordsByBlock = new Map(
+      MAINNET_BROWSER_SHIELDED_BUNDLE_2027_01_01.rpcRecords.map((r) => [r.blockHeader.number.toLowerCase(), r.blockHeader]),
+    );
+    const mockDualTransport = async (_url: string, method: string, params: unknown[]) => {
+      if (method === "eth_getTransactionByHash") return recordsByHash.get(String(params[0]).toLowerCase())?.tx ?? null;
+      if (method === "eth_getTransactionReceipt") return recordsByHash.get(String(params[0]).toLowerCase())?.receipt ?? null;
+      if (method === "eth_getBlockByNumber") return recordsByBlock.get(String(params[0]).toLowerCase()) ?? null;
+      if (method === "eth_call") {
+        const data = (params[0] as { data: string }).data;
+        if (data === SEL_GET_ROOT_HASH) return MERKLE_ROOT_PROOF.computedRoot;
+        if (data === SEL_M_INDEX) return "0x" + (LIVE_VERIFY_TREE_OFFSET + 1586n).toString(16).padStart(64, "0");
+      }
+      throw new Error(`Unexpected RPC method ${method}`);
+    };
+    const dualFetched = await fetchLatestPayrollLiveReceipts({
+      rpcUrls: ["https://rpc-a.example", "https://rpc-b.example"],
+      transport: mockDualTransport,
+    });
+    expect(dualFetched.dualRpcReceiptConsensus).toBe(true);
+    expect(dualFetched.dualRpcRootConsensus).toBe(true);
+    expect(dualFetched.livePoolLeafCount).toBe(1586);
+    expect(dualFetched.secondaryRpcUrl).toBe("https://rpc-b.example");
+
+    // Honest degradation: if only 1 of 2 RPCs responds, dual-RPC verification rejects instead of falling back
+    await expect(
+      fetchLatestPayrollLiveReceipts({
+        rpcUrls: ["https://rpc-a.example", "https://rpc-down.example"],
+        transport: async (url, method, params) => {
+          if (url.includes("rpc-down")) throw new Error("RPC timeout");
+          return mockDualTransport(url, method, params);
+        },
+      }),
+    ).rejects.toThrow(/Dual-RPC.*unreachable/i);
+
+    // Full 3-step UI journey + PASS + 1-wei FAIL on OverviewPage Hero
     render(
       <OverviewPage
         onOpenPay={() => {}}
@@ -1189,17 +1242,48 @@ describe("Contractor Invoice Links, Local ISO 18004 SVG QR, 5 Security Benchmark
         onFetchLatestReceipts={async () => mockFetched}
       />,
     );
+    expect(screen.getByTestId("hero-scope-d-journey")).toBeInTheDocument();
+    expect(screen.getByTestId("hero-step-1")).toHaveTextContent(/1\.60 USDT/);
+    expect(screen.getByTestId("hero-step-2")).toHaveTextContent(/intentional 125s \(\+276 blocks\) delay between pool entry and first payout/i);
+    expect(screen.getByTestId("hero-step-2")).toHaveTextContent(/0 public recipients/i);
+    expect(screen.getByTestId("hero-step-3")).toHaveTextContent(/1,586-leaf/i);
+
     fireEvent.click(screen.getByTestId("hero-verify-latest-btn"));
     await waitFor(() => {
       expect(screen.getByTestId("hero-live-verify-badge")).toHaveTextContent(
         /PASS · 3\/3 STEALTH POSEIDON4 · 0 PUBLIC RECIPIENTS LIVE/i,
       );
     });
+    expect(screen.getByTestId("hero-live-verify-result")).toHaveTextContent(/Dual-RPC Verified/i);
+
     fireEvent.click(screen.getByTestId("hero-tamper-1wei-toggle"));
     await waitFor(() => {
       expect(screen.getByTestId("hero-live-verify-badge")).toHaveTextContent(/FAIL · 1 WEI TAMPER CAUGHT IN-BROWSER/i);
     });
     expect(screen.getByTestId("hero-live-verify-result")).toHaveTextContent(/500000000000000001/);
+    cleanup();
+
+    // Honest UI Degradation: when dual-RPC fails, displays explicit RPC UNREACHABLE state and NEVER marks static fallback PASS
+    render(
+      <OverviewPage
+        onOpenPay={() => {}}
+        onOpenInvoiceRequest={() => {}}
+        onOpenTamperLab={() => {}}
+        onOpenAuditorPr={() => {}}
+        onOpenContractor={() => {}}
+        onFetchLatestReceipts={async () => {
+          throw new Error("Dual-RPC receipt verification unreachable (0/2 BSC RPCs)");
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("hero-verify-latest-btn"));
+    await waitFor(() => {
+      expect(screen.getByTestId("hero-live-verify-error")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("hero-live-verify-unreachable-badge")).toHaveTextContent(/RPC UNREACHABLE · NOT LIVE VERIFIED/i);
+    expect(screen.getByTestId("hero-live-verify-error")).toHaveTextContent(/static embedded proof data is NOT marked as live verified/i);
+    expect(screen.queryByTestId("hero-live-verify-result")).not.toBeInTheDocument();
+
     expect(fetchCalls).toEqual([]);
     cleanup();
   });

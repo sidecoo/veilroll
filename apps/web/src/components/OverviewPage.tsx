@@ -37,7 +37,7 @@ const ENTERPRISE_SECURITY_BENCHMARKS = [
     id: "all-four-patterns",
     pillar: "02 · All 4 Hinkal Mainnet Patterns Enabled",
     veilroll:
-      "All 4 official BSC Mainnet paths live & reconciled (17 real txs), led by a browser-initiated /pay Mode A 1→3 Shielded→Shielded payroll (0.50 USDT × 3, 0 public recipients exposed, 125s/+276 blks delay, 3 staggered contractor withdrawals) plus a 1→3 fresh-payer Private Routing batch (100% Poseidon4 verified).",
+      "All 4 official BSC Mainnet paths live & reconciled (17 real txs), led by a browser-initiated /pay Mode A 1→3 Shielded→Shielded payroll (0.50 USDT × 3, 0 public recipients exposed, 125s/+276 blks intentional delay between pool entry and first payout, 3 staggered contractor withdrawals) plus a 1→3 fresh-payer Private Routing batch (100% Poseidon4 verified).",
     typical: "Disables Mode A/B Shielded→Shielded internal transfers or limits execution to 1–2 partial CLI-only flows.",
   },
   {
@@ -161,7 +161,7 @@ const PERSPECTIVE_ROWS: Record<
       {
         label: "2027-01-01 /pay Browser Mode A 1→3 (Scope D)",
         publicBatch: "Manual explorer checks",
-        veilroll: "PASS · 0 wei delta · 3/3 stealth Poseidon4 match (0.50 USDT × 3, 0 public recipients, 125s/+276 blks delay, leaves #1,576/#1,578/#1,580/#1,582 in unified 1,586-leaf root at blk 142,767,641)",
+        veilroll: "PASS · 0 wei delta · 3/3 stealth Poseidon4 match (0.50 USDT × 3, 0 public recipients, 125s/+276 blks intentional delay between pool entry and first payout, leaves #1,576/#1,578/#1,580/#1,582 in unified 1,586-leaf root at blk 142,767,641)",
         shielded: true,
       },
       {
@@ -227,7 +227,7 @@ export function OverviewPage({
 
   return (
     <div className="panel-inner" data-testid="overview-page">
-      {/* 15-Second Executive Hero */}
+      {/* 60-Second Executive Hero + 3-Step Scope D Verification Journey */}
       <section className="ledger-card hero-card" aria-labelledby="overview-hero-heading">
         <div className="hero-layout">
           <div className="hero-copy">
@@ -240,29 +240,7 @@ export function OverviewPage({
               accountant verifies every cent.
             </p>
             <div className="control-bar hero-cta-row" data-testid="hero-primary-ctas">
-              <button
-                type="button"
-                className="btn btn-active btn-lg"
-                disabled={liveVerifyBusy}
-                data-testid="hero-verify-latest-btn"
-                onClick={() => void runLiveHeroVerify(tamperOneWei)}
-              >
-                {liveVerifyBusy ? "Verifying Live BSC Receipts..." : "Verify our latest payroll now"}
-              </button>
-              <label className="switch-control" htmlFor={tamperSwitchId}>
-                <input
-                  id={tamperSwitchId}
-                  type="checkbox"
-                  {...({ switch: "" } as Record<string, string>)}
-                  role="switch"
-                  aria-checked={tamperOneWei}
-                  checked={tamperOneWei}
-                  data-testid="hero-tamper-1wei-toggle"
-                  onChange={(e) => handleToggleTamperOneWei(e.target.checked)}
-                />
-                <span>Tamper 1 wei</span>
-              </label>
-              <button type="button" className="btn btn-lg" data-testid="cta-run-payroll" onClick={onOpenPay}>
+              <button type="button" className="btn btn-active btn-lg" data-testid="cta-run-payroll" onClick={onOpenPay}>
                 Run a Payroll (/pay) →
               </button>
               <button
@@ -285,60 +263,8 @@ export function OverviewPage({
                 Air-Gapped Auditor (/offline.html) ↗
               </a>
             </div>
-
-            {liveVerifyError && (
-              <div className="notice notice-fail" role="alert" data-testid="hero-live-verify-error">
-                <strong>Live BSC RPC Verification Error:</strong> {liveVerifyError}
-              </div>
-            )}
-
-            {liveVerifySummary && (
-              <div
-                className={`hero-live-verify ${liveVerifySummary.ok ? "hero-live-verify-pass" : "hero-live-verify-fail"}`}
-                role={liveVerifySummary.ok ? "status" : "alert"}
-                data-testid="hero-live-verify-result"
-              >
-                <div className="hero-live-verify-header">
-                  <span
-                    className={`stamp ${liveVerifySummary.ok ? "stamp-pass" : "stamp-fail"}`}
-                    data-testid="hero-live-verify-badge"
-                  >
-                    {liveVerifySummary.ok
-                      ? `PASS · ${liveVerifySummary.poseidonMatched}/${liveVerifySummary.poseidonTotal} STEALTH POSEIDON4 · 0 PUBLIC RECIPIENTS LIVE`
-                      : "FAIL · 1 WEI TAMPER CAUGHT IN-BROWSER"}
-                  </span>
-                  <span className="mono" style={{ fontSize: "0.74rem", color: "var(--ink-secondary)" }}>
-                    Live RPC: {liveVerifySummary.rpcUrl} · {liveVerifySummary.txCount} BSC receipts · delta{" "}
-                    <strong>{liveVerifySummary.conservationDeltaWei} wei</strong>
-                  </span>
-                </div>
-                {liveVerifySummary.ok ? (
-                  <p style={{ margin: "0.4rem 0 0", fontSize: "0.82rem", color: "var(--ink-secondary)" }}>
-                    Fetched all 4 Scope D browser-initiated <span className="mono">/pay</span> Mode A BSC Mainnet receipts live (
-                    <span className="mono">0xc047…c4d0</span> deposit + 3 <span className="mono">Shielded → Shielded</span>{" "}
-                    stealth transfers), recomputed <strong>3/3 BN254 Poseidon4</strong> commitments in-browser (
-                    <span className="mono">0.50 USDT × 3</span>, <strong>0 public recipients exposed on BscScan</strong>), and
-                    confirmed <strong>0 wei</strong> conservation delta without relying on Groth16 soundness. Toggle{" "}
-                    <strong>Tamper 1 wei</strong> above to watch verification fail immediately.
-                  </p>
-                ) : (
-                  <div style={{ margin: "0.4rem 0 0", fontSize: "0.8rem", color: "var(--fail)" }}>
-                    <strong>Mutated SD-01 by +1 wei</strong> (<span className="mono">500000000000000001</span> vs on-chain{" "}
-                    <span className="mono">500000000000000000 wei</span>):
-                    <ul style={{ margin: "0.3rem 0 0", paddingInlineStart: "1.15rem" }}>
-                      {liveVerifySummary.problems.slice(0, 3).map((prob, idx) => (
-                        <li key={idx} className="mono" style={{ fontSize: "0.75rem" }}>
-                          {prob}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </div>
-            )}
-
             <p className="hero-meta">
-              <strong>17 live BSC mainnet transactions</strong> across <strong>4 Hinkal payment paths</strong> (incl. live{" "}
+              <strong>17 live BSC mainnet transactions</strong> across <strong>4 Hinkal payment paths</strong> (led by{" "}
               <span className="mono">/pay</span> Browser Mode A 1→3) · Unified{" "}
               <strong>{MERKLE_ROOT_PROOF.totalLeaves.toLocaleString()}-leaf dual-RPC Merkle root</strong> covering Scopes A–D ·
               Zero custom contracts · Zero backend servers
@@ -365,6 +291,199 @@ export function OverviewPage({
               <strong>{MAINNET_EXPOSURE_SLICE.publicExposurePct}% public</strong> — heuristic sample, not a census).
             </p>
           </div>
+        </div>
+
+        {/* Crisp 3-Step Scope D Visual Journey (60-Second Judge Verification Flow) */}
+        <div className="hero-journey-section" data-testid="hero-scope-d-journey-wrapper">
+          <div className="hero-journey-header">
+            <span className="brand-eyebrow">Scope D Flagship Mainnet Proof · Verify in 60 Seconds</span>
+            <span className="mono hero-journey-meta">
+              Fresh <span className="mono">nonce=0</span> payer{" "}
+              <a
+                href={`https://bscscan.com/address/${LIVE_BROWSER_SHIELDED_PROOF.payer}`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {shortHex(LIVE_BROWSER_SHIELDED_PROOF.payer, 8, 4)} ↗
+              </a>{" "}
+              · Executed in live <a href="/pay">/pay</a> browser WebWorker (local Groth16)
+            </span>
+          </div>
+
+          <ol
+            className="hero-journey-grid"
+            data-testid="hero-scope-d-journey"
+            aria-label="Three-step Scope D shielded payroll verification journey"
+          >
+            <li className="hero-step-card" data-testid="hero-step-1">
+              <div className="hero-step-top">
+                <span className="hero-step-badge">STEP 01 · SHIELD POOL</span>
+                <span className="mono hero-step-metric">{LIVE_BROWSER_SHIELDED_PROOF.depositUsdt} USDT</span>
+              </div>
+              <h3 className="hero-step-title">Employer shields 1.60 USDT</h3>
+              <p className="hero-step-desc">
+                Fresh single-period <span className="mono">nonce=0</span> wallet deposits{" "}
+                <strong>{LIVE_BROWSER_SHIELDED_PROOF.depositUsdt} USDT</strong> into Hinkal Pool (
+                <span className="mono">0x7cb6…Cfa4</span>, leaf #{LIVE_BROWSER_SHIELDED_PROOF.depositLeafIndex.toLocaleString()},
+                blk {LIVE_BROWSER_SHIELDED_PROOF.depositBlock.toLocaleString()}).
+              </p>
+              <div className="hero-step-links mono">
+                <a
+                  href={`https://bscscan.com/tx/${LIVE_BROWSER_SHIELDED_PROOF.depositTxHash}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Deposit {shortHex(LIVE_BROWSER_SHIELDED_PROOF.depositTxHash, 10, 6)} ↗
+                </a>
+              </div>
+            </li>
+
+            <li className="hero-step-card" data-testid="hero-step-2">
+              <div className="hero-step-top">
+                <span className="hero-step-badge">STEP 02 · PRIVATE PAYROLL</span>
+                <span className="mono hero-step-metric">0 PUBLIC RECIPIENTS</span>
+              </div>
+              <h3 className="hero-step-title">Delayed 3 × 0.50 USDT stealth transfers</h3>
+              <p className="hero-step-desc">
+                After an <strong>intentional {LIVE_BROWSER_SHIELDED_PROOF.selfControlledDelaySeconds}s (+{LIVE_BROWSER_SHIELDED_PROOF.selfControlledDelayBlocks} blocks) delay between pool entry and first payout</strong>,{" "}
+                <span className="mono">/pay</span> executes <strong>3 × 0.50 USDT</strong>{" "}
+                <span className="mono">Shielded → Shielded</span> payouts with{" "}
+                <strong>0 public recipients</strong> on BscScan (leaves #1,578/#1,580/#1,582, 0 public refund).
+              </p>
+              <div className="hero-step-links mono">
+                {LIVE_BROWSER_SHIELDED_PROOF.transfers.map((t) => (
+                  <a
+                    key={t.txHash}
+                    href={`https://bscscan.com/tx/${t.txHash}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {t.lineId} ↗
+                  </a>
+                ))}
+              </div>
+            </li>
+
+            <li
+              className={`hero-step-card hero-step-verify ${
+                liveVerifyError
+                  ? "hero-step-verify-warn"
+                  : liveVerifySummary
+                    ? liveVerifySummary.ok
+                      ? "hero-step-verify-pass"
+                      : "hero-step-verify-fail"
+                    : ""
+              }`}
+              data-testid="hero-step-3"
+            >
+              <div className="hero-step-top">
+                <span className="hero-step-badge">STEP 03 · LIVE VERIFY</span>
+                <span className="mono hero-step-metric">{MERKLE_ROOT_PROOF.totalLeaves.toLocaleString()}-LEAF ROOT</span>
+              </div>
+              <h3 className="hero-step-title">Dual-RPC Merkle root &amp; 1-wei tamper check</h3>
+              <p className="hero-step-desc">
+                Fetch all 4 Scope D receipts + live Hinkal pool root across <strong>2 BSC RPCs</strong>, recompute 3/3 BN254
+                Poseidon4 commitments against the audited <strong>1,586-leaf</strong> root, and watch a{" "}
+                <strong>+1 wei</strong> edit fail closed.
+              </p>
+              <div className="control-bar hero-step-actions">
+                <button
+                  type="button"
+                  className="btn btn-active"
+                  disabled={liveVerifyBusy}
+                  data-testid="hero-verify-latest-btn"
+                  onClick={() => void runLiveHeroVerify(tamperOneWei)}
+                >
+                  {liveVerifyBusy ? "Verifying Dual-RPC..." : "Verify our latest payroll now"}
+                </button>
+                <label className="switch-control" htmlFor={tamperSwitchId}>
+                  <input
+                    id={tamperSwitchId}
+                    type="checkbox"
+                    {...({ switch: "" } as Record<string, string>)}
+                    role="switch"
+                    aria-checked={tamperOneWei}
+                    checked={tamperOneWei}
+                    data-testid="hero-tamper-1wei-toggle"
+                    onChange={(e) => handleToggleTamperOneWei(e.target.checked)}
+                  />
+                  <span>Tamper 1 wei</span>
+                </label>
+              </div>
+            </li>
+          </ol>
+
+          {liveVerifyError && (
+            <div className="notice notice-fail hero-verify-banner" role="alert" data-testid="hero-live-verify-error">
+              <div className="hero-live-verify-header">
+                <span className="stamp stamp-fail" data-testid="hero-live-verify-unreachable-badge">
+                  RPC UNREACHABLE · NOT LIVE VERIFIED
+                </span>
+                <a className="btn btn-subtle" href="/offline.html">
+                  Verify Offline at /offline.html ↗
+                </a>
+              </div>
+              <p style={{ margin: "0.45rem 0 0", fontSize: "0.82rem" }}>
+                <strong>Honest Degradation:</strong> Dual-RPC live BSC Mainnet verification could not reach two agreeing RPC
+                endpoints, so <strong>static embedded proof data is NOT marked as live verified</strong>. Detail:{" "}
+                <span className="mono">{liveVerifyError}</span>
+              </p>
+            </div>
+          )}
+
+          {liveVerifySummary && (
+            <div
+              className={`hero-live-verify hero-verify-banner ${liveVerifySummary.ok ? "hero-live-verify-pass" : "hero-live-verify-fail"}`}
+              role={liveVerifySummary.ok ? "status" : "alert"}
+              data-testid="hero-live-verify-result"
+            >
+              <div className="hero-live-verify-header">
+                <span
+                  className={`stamp ${liveVerifySummary.ok ? "stamp-pass" : "stamp-fail"}`}
+                  data-testid="hero-live-verify-badge"
+                >
+                  {liveVerifySummary.ok
+                    ? `PASS · ${liveVerifySummary.poseidonMatched}/${liveVerifySummary.poseidonTotal} STEALTH POSEIDON4 · 0 PUBLIC RECIPIENTS LIVE`
+                    : "FAIL · 1 WEI TAMPER CAUGHT IN-BROWSER"}
+                </span>
+                <span className="mono" style={{ fontSize: "0.74rem", color: "var(--ink-secondary)" }}>
+                  {liveVerifySummary.dualRpcVerified && liveVerifySummary.secondaryRpcUrl
+                    ? `Dual-RPC Verified (${liveVerifySummary.rpcUrl} + ${liveVerifySummary.secondaryRpcUrl})`
+                    : `Live RPC: ${liveVerifySummary.rpcUrl}`}{" "}
+                  · {liveVerifySummary.txCount} BSC receipts · delta{" "}
+                  <strong>{liveVerifySummary.conservationDeltaWei} wei</strong>
+                </span>
+              </div>
+              {liveVerifySummary.ok ? (
+                <p style={{ margin: "0.4rem 0 0", fontSize: "0.82rem", color: "var(--ink-secondary)" }}>
+                  Fetched all 4 Scope D browser-initiated <span className="mono">/pay</span> Mode A BSC Mainnet receipts live (
+                  <span className="mono">0xc047…c4d0</span> deposit + 3 <span className="mono">Shielded → Shielded</span>{" "}
+                  stealth transfers), recomputed <strong>3/3 BN254 Poseidon4</strong> commitments in-browser (
+                  <span className="mono">0.50 USDT × 3</span>, <strong>0 public recipients exposed on BscScan</strong>),
+                  confirmed <strong>0 wei</strong> conservation delta without relying on Groth16 soundness, and anchored to the
+                  audited{" "}
+                  <strong>{liveVerifySummary.auditedSnapshotLeaves.toLocaleString()}-leaf dual-RPC Merkle root</strong> (
+                  <span className="mono">{shortHex(liveVerifySummary.auditedSnapshotRoot, 10, 6)}</span>
+                  {liveVerifySummary.livePoolLeafCount !== undefined && liveVerifySummary.livePoolRoot
+                    ? `; live pool at ${liveVerifySummary.livePoolLeafCount.toLocaleString()} leaves, root ${shortHex(liveVerifySummary.livePoolRoot, 10, 6)}`
+                    : ""}
+                  ). Toggle <strong>Tamper 1 wei</strong> in Step 03 to watch verification fail immediately.
+                </p>
+              ) : (
+                <div style={{ margin: "0.4rem 0 0", fontSize: "0.8rem", color: "var(--fail)" }}>
+                  <strong>Mutated SD-01 by +1 wei</strong> (<span className="mono">500000000000000001</span> vs on-chain{" "}
+                  <span className="mono">500000000000000000 wei</span>):
+                  <ul style={{ margin: "0.3rem 0 0", paddingInlineStart: "1.15rem" }}>
+                    {liveVerifySummary.problems.slice(0, 3).map((prob, idx) => (
+                      <li key={idx} className="mono" style={{ fontSize: "0.75rem" }}>
+                        {prob}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </section>
 
@@ -610,8 +729,11 @@ export function OverviewPage({
                 >
                   {shortHex(LIVE_BROWSER_SHIELDED_PROOF.payer, 10, 6)} ↗
                 </a>{" "}
-                with a real <strong>{LIVE_BROWSER_SHIELDED_PROOF.selfControlledDelaySeconds}s (+{LIVE_BROWSER_SHIELDED_PROOF.selfControlledDelayBlocks} blocks)</strong>{" "}
-                self-controlled delay before 3 equal-denomination <strong>{LIVE_BROWSER_SHIELDED_PROOF.equalDenominationLabel}</strong>{" "}
+                with an intentional{" "}
+                <strong>
+                  {LIVE_BROWSER_SHIELDED_PROOF.selfControlledDelaySeconds}s (+{LIVE_BROWSER_SHIELDED_PROOF.selfControlledDelayBlocks} blocks) delay between pool entry and first payout
+                </strong>{" "}
+                before 3 equal-denomination <strong>{LIVE_BROWSER_SHIELDED_PROOF.equalDenominationLabel}</strong>{" "}
                 stealth transfers — <strong>0 public contractor addresses exposed on BscScan</strong>,{" "}
                 <strong>{LIVE_BROWSER_SHIELDED_PROOF.poseidonMatched}/{LIVE_BROWSER_SHIELDED_PROOF.poseidonTotal} BN254 Poseidon4</strong>{" "}
                 matched, <span className="mono">0</span> wei delta,{" "}
@@ -634,8 +756,12 @@ export function OverviewPage({
             </div>
           </div>
 
-          <div tabIndex={0} role="region" aria-labelledby="scope-d-table-caption" className="table-wrapper">
-            <table className="data-table" data-testid="scope-d-proof-table">
+          <details className="ledger-disclosure" data-testid="scope-d-table-disclosure">
+            <summary className="ledger-disclosure-summary">
+              Inspect Scope D 7-Tx On-Chain Ledger (1 Deposit + 3 Stealth Transfers + 3 Staggered Withdrawals)
+            </summary>
+            <div tabIndex={0} role="region" aria-labelledby="scope-d-table-caption" className="table-wrapper">
+              <table className="data-table" data-testid="scope-d-proof-table">
               <caption id="scope-d-table-caption">
                 2027-01-01 Scope D Browser /pay Mode A 1→3 Shielded → Shielded Payroll (0.50 USDT × 3) + Staggered Contractor Withdrawals
               </caption>
@@ -729,12 +855,13 @@ export function OverviewPage({
               </tbody>
             </table>
           </div>
+          </details>
 
           <div className="notice notice-warn" style={{ marginBlockStart: "0.75rem", fontSize: "0.82rem" }} data-testid="scope-d-honest-note">
             <strong>Candid Privacy Boundaries (Scope D · /pay Browser Mode A 1→3):</strong> Executing{" "}
             <span className="mono">Shielded → Shielded</span> directly from <span className="mono">/pay</span> keeps all 3
             contractor stealth addresses off BscScan, enforces a real client-controlled{" "}
-            <strong>125s (+276 blocks)</strong> deposit-to-transfer delay, and keeps the{" "}
+            <strong>125s (+276 blocks) intentional delay between pool entry and first payout</strong>, and keeps the{" "}
             <span className="mono">0.0319 USDT</span> closing surplus inside the shielded pool (0 public refund). Candidly:
             the payer&apos;s <span className="mono">1.60 USDT</span> shielding deposit and relayer fees (
             <span className="mono">0.02269025 USDT</span> per transfer, embedding BSC&apos;s 25 bps surcharge) remain public
@@ -789,8 +916,12 @@ export function OverviewPage({
             </div>
           </div>
 
-          <div tabIndex={0} role="region" aria-labelledby="batch-pr-table-caption" className="table-wrapper">
-            <table className="data-table" data-testid="batch-pr-proof-table">
+          <details className="ledger-disclosure" data-testid="batch-pr-table-disclosure">
+            <summary className="ledger-disclosure-summary">
+              Inspect Scope C 4-Tx Batch Private Routing Ledger (1 Batch Deposit + 3 Relayed Withdrawals)
+            </summary>
+            <div tabIndex={0} role="region" aria-labelledby="batch-pr-table-caption" className="table-wrapper">
+              <table className="data-table" data-testid="batch-pr-proof-table">
               <caption id="batch-pr-table-caption">
                 2026-12-31 BSC Mainnet 1→3 Fresh-Payer Equal-Denomination Batch Private Routing (0.50 USDT × 3)
               </caption>
@@ -860,6 +991,7 @@ export function OverviewPage({
               </tbody>
             </table>
           </div>
+          </details>
 
           <div className="notice notice-warn" style={{ marginBlockStart: "0.75rem", fontSize: "0.82rem" }} data-testid="batch-pr-honest-note">
             <strong>Honest Privacy &amp; Timing Disclosure (Scope C · 0.50 USDT × 3 Batch with nonce=0 Payer):</strong> This run

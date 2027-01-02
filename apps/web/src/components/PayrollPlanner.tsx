@@ -677,7 +677,7 @@ export function PayrollPlanner({ invoiceFocusTrigger }: { invoiceFocusTrigger?: 
           >
             0xc047…c4d0 ↗
           </a>{" "}
-          → 125s / +276 blks delay → 3 stealth transfers with 0 public recipients exposed + 3 staggered contractor withdrawals,
+          → 125s (+276 blks) intentional delay between pool entry and first payout → 3 stealth transfers with 0 public recipients exposed + 3 staggered contractor withdrawals,
           3/3 Poseidon4 matched, 0 wei delta) +{" "}
           <strong>(2) Scope C · 2026-12-31 1→3 Batch Private Routing</strong> ({LIVE_BATCH_PRIVATE_ROUTING_PROOF.equalDenominationLabel},
           fresh <span className="mono">nonce=0</span> payer <span className="mono">0x5Fa0…4FBe</span>,{" "}

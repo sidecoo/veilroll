@@ -18,9 +18,9 @@
 ## Verified Mainnet Proof Runs (17 Real BSC Mainnet Txs, All 4 Hinkal Paths, Scopes A-D)
 - Unified Full-Height Merkle Root (block 142,767,641; 1,586 leaves verified across PublicNode & Binance Dataseed):
   0x07eaa17ac441afbf32d96525ee1022675a0fcb4154467b12ebcff7275feba179
-- Scope D (2027-01-01, Flagship /pay Browser UI Mode A 1->3 Shielded->Shielded, Fresh nonce=0 Payer 0xb8af...3Eb9, 0.50 USDT x 3, 0 public recipients exposed, 125s/+276 blocks self-controlled delay, reportHash 1db748fa...c042, leaves #1576/#1578/#1580/#1582):
+- Scope D (2027-01-01, Flagship /pay Browser UI Mode A 1->3 Shielded->Shielded, Fresh nonce=0 Payer 0xb8af...3Eb9, 0.50 USDT x 3, 0 public recipients exposed, 125s/+276 blocks intentional delay between pool entry and first payout, reportHash 1db748fa...c042, leaves #1576/#1578/#1580/#1582):
   - /pay Shield Deposit (1.60 USDT): 0xc0473ca6093af84d3cf27d589ad9f4839c5f0af98b4628c31d112c5f28c7c4d0 (block 142,764,367)
-  - /pay Shielded->Shielded #1 (SD-01, 0.50 USDT): 0x46825d51a60a5591a5f1eed9e8c28b7c2085032021cd7692ab432a37b6db9b9d (block 142,764,643; +125s; 1/1 Poseidon4)
+  - /pay Shielded->Shielded #1 (SD-01, 0.50 USDT): 0x46825d51a60a5591a5f1eed9e8c28b7c2085032021cd7692ab432a37b6db9b9d (block 142,764,643; +125s / +276 blks intentional delay from pool entry to first payout; 1/1 Poseidon4)
   - /pay Shielded->Shielded #2 (SD-02, 0.50 USDT): 0x0f791d2e798c2c1179884ac277b4d20929b303bc678895f20d6d8fafbcbe2ff9 (block 142,764,700; 1/1 Poseidon4)
   - /pay Shielded->Shielded #3 (SD-03, 0.50 USDT): 0x30343b13c71d0dacbf1919cc4469fbde91c72536beaf56d821dc7028650693a8 (block 142,764,870; 1/1 Poseidon4; 0 wei delta)
   - Staggered Contractor Self-Withdraw #1 (SD-01): 0x9d00cd0621fb60f7bf631967068f3911dbc4cbf082db2bc2de5079ff3db73016 (block 142,765,940)

@@ -35,7 +35,7 @@ export function EvidenceAuditPage() {
               {LIVE_MAINNET_PROOF.rootCheckLeaves.toLocaleString()}-leaf Merkle root at block{" "}
               {LIVE_MAINNET_PROOF.rootCheckBlock.toLocaleString()}:{" "}
               <strong>Scope D · 2027-01-01 7-tx /pay Browser Mode A 1→3 Shielded→Shielded Payroll</strong> (
-              <span className="mono">1.60 USDT</span> deposit → 125s / +276 blks delay → <span className="mono">0.50 USDT × 3</span>{" "}
+              <span className="mono">1.60 USDT</span> deposit → 125s (+276 blks) intentional delay between pool entry and first payout → <span className="mono">0.50 USDT × 3</span>{" "}
               stealth transfers with 0 public recipients exposed + 3 staggered contractor self-withdrawals, leaves #1,576/#1,578/#1,580/#1,582, 3/3 Poseidon4 matched),{" "}
               <strong>Scope C · 2026-12-31 4-tx 1→3 Batch Private Routing</strong> (
               <span className="mono">0.50 USDT × 3</span>, fresh <span className="mono">nonce=0</span> payer{" "}
